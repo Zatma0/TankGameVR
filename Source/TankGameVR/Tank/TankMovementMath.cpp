@@ -55,21 +55,30 @@ float UTankMovementMath::ComputeTargetTurnRate(const FTankDriveTuning& Tuning, f
 	return FMath::Clamp(Steering, -1.0f, 1.0f) * Tuning.MaximumTurnRate * Tuning.TurnSpeedMultiplier * SpeedFactor * Direction;
 }
 
-float UTankMovementMath::StepSpeed(const FTankDriveTuning& Tuning, float CurrentSpeed, float TargetSpeed, float DeltaTime)
+bool UTankMovementMath::IsSpeedingUp(float CurrentSpeed, float TargetSpeed)
+{
+	const bool bOppositeDirection = (CurrentSpeed > 1.0f && TargetSpeed < 0.0f) || (CurrentSpeed < -1.0f && TargetSpeed > 0.0f);
+	return !bOppositeDirection && FMath::Abs(TargetSpeed) > FMath::Abs(CurrentSpeed) + 0.5f;
+}
+
+float UTankMovementMath::StepSpeed(const FTankDriveTuning& Tuning, float CurrentSpeed, float TargetSpeed, float DeltaTime, float Pull)
 {
 	if (DeltaTime <= 0.0f)
 	{
 		return CurrentSpeed;
 	}
-	float Rate = Tuning.Acceleration;
+	float Rate = Tuning.Deceleration;
 	const bool bOppositeDirection = (CurrentSpeed > 1.0f && TargetSpeed < 0.0f) || (CurrentSpeed < -1.0f && TargetSpeed > 0.0f);
 	if (bOppositeDirection)
 	{
 		Rate = Tuning.BrakingStrength;
 	}
-	else if (FMath::Abs(TargetSpeed) < FMath::Abs(CurrentSpeed))
+	else if (FMath::Abs(TargetSpeed) >= FMath::Abs(CurrentSpeed))
 	{
-		Rate = Tuning.Deceleration;
+		// Strong pull from low speed, less and less toward the top.
+		const float TopSpeed = CurrentSpeed < -1.0f || TargetSpeed < 0.0f ? Tuning.ReverseSpeed : Tuning.MaximumForwardSpeed;
+		const float SpeedRatio = FMath::Clamp(FMath::Abs(CurrentSpeed) / FMath::Max(TopSpeed, 1.0f), 0.0f, 1.0f);
+		Rate = Tuning.Acceleration * FMath::Lerp(1.0f, Tuning.AccelerationAtTopSpeed, SpeedRatio) * FMath::Clamp(Pull, 0.0f, 1.0f);
 	}
 	return FMath::FInterpConstantTo(CurrentSpeed, TargetSpeed, DeltaTime, FMath::Max(Rate, 1.0f));
 }

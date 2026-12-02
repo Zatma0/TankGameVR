@@ -72,7 +72,7 @@ void UTankMovementComponent::SetDriveInput(FVector2D RawStick)
 void UTankMovementComponent::StopImmediately()
 {
 	RawInput = SmoothedInput = LimitedInput = ProcessedInput = FVector2D::ZeroVector;
-	CurrentSpeed = TargetSpeed = CurrentTurnRate = 0.0f;
+	CurrentSpeed = TargetSpeed = CurrentTurnRate = EnginePull = 0.0f;
 }
 
 FVector UTankMovementComponent::GetForwardVector() const
@@ -119,7 +119,10 @@ void UTankMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			TargetSpeed *= FMath::Lerp(1.0f, SteepClimbSpeedScale, FMath::Clamp(Climb / MaxClimbAngle, 0.0f, 1.0f));
 		}
 	}
-	CurrentSpeed = UTankMovementMath::StepSpeed(Tuning, CurrentSpeed, TargetSpeed, Dt);
+	// The engine needs a moment to pull after the throttle opens, and lets go the same way.
+	const float BuildUpRate = Tuning.AccelerationBuildUp > 0.0f ? 1.0f / Tuning.AccelerationBuildUp : 1000.0f;
+	EnginePull = FMath::FInterpConstantTo(EnginePull, UTankMovementMath::IsSpeedingUp(CurrentSpeed, TargetSpeed) ? 1.0f : 0.0f, Dt, BuildUpRate);
+	CurrentSpeed = UTankMovementMath::StepSpeed(Tuning, CurrentSpeed, TargetSpeed, Dt, EnginePull);
 	const float TargetTurnRate = UTankMovementMath::ComputeTargetTurnRate(Tuning, ProcessedInput.X, CurrentSpeed);
 	CurrentTurnRate = FMath::FInterpConstantTo(CurrentTurnRate, TargetTurnRate, Dt, Tuning.MaximumTurnAcceleration);
 

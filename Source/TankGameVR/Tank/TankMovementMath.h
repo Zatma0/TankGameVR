@@ -38,22 +38,30 @@ struct TANKGAMEVR_API FTankDriveTuning
 	float InputResponseSpeed = 5.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
-	float MaximumForwardSpeed = 450.0f;
+	float MaximumForwardSpeed = 1000.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
-	float ReverseSpeed = 200.0f;
+	float ReverseSpeed = 400.0f;
 
-	/** Speed gain per second when speeding up in the current direction. */
+	/** Speed gain per second from a standstill. Less is left near top speed (AccelerationAtTopSpeed). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "1.0"))
-	float Acceleration = 150.0f;
+	float Acceleration = 300.0f;
+
+	/** Share of Acceleration left close to top speed, like an engine running out of pull. 1 = same all the way. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float AccelerationAtTopSpeed = 0.3f;
+
+	/** Time the engine needs to come up to full pull after you open the throttle. 0 = at once. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "0.0", ClampMax = "3.0", Units = "Seconds"))
+	float AccelerationBuildUp = 0.6f;
 
 	/** Speed loss per second when slowing down. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "1.0"))
-	float Deceleration = 220.0f;
+	float Deceleration = 300.0f;
 
 	/** Speed loss per second when the stick points the other way. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed", meta = (ClampMin = "1.0"))
-	float BrakingStrength = 400.0f;
+	float BrakingStrength = 650.0f;
 
 	/** Turn rate (deg/s) at full steering once the tank moves at TurnRateReferenceSpeed or faster. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turning", meta = (ClampMin = "1.0", ClampMax = "180.0"))
@@ -77,7 +85,7 @@ struct TANKGAMEVR_API FTankDriveTuning
 
 	/** Speed cap at full steering. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turning", meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
-	float MaximumMovementSpeedWhileTurning = 280.0f;
+	float MaximumMovementSpeedWhileTurning = 550.0f;
 
 	/** How fast the turn rate may change (deg/s per second), for comfort. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turning", meta = (ClampMin = "1.0"))
@@ -111,9 +119,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tank|Math")
 	static float ComputeTargetTurnRate(const FTankDriveTuning& Tuning, float Steering, float CurrentSpeed);
 
-	/** Moves CurrentSpeed toward TargetSpeed using acceleration, deceleration or braking. */
+	/** Moves CurrentSpeed toward TargetSpeed using acceleration, deceleration or braking. Pull (0..1) scales the acceleration. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Math")
-	static float StepSpeed(const FTankDriveTuning& Tuning, float CurrentSpeed, float TargetSpeed, float DeltaTime);
+	static float StepSpeed(const FTankDriveTuning& Tuning, float CurrentSpeed, float TargetSpeed, float DeltaTime, float Pull = 1.0f);
+
+	/** True when the tank is gaining speed in the direction it already goes (or from a standstill). */
+	UFUNCTION(BlueprintPure, Category = "Tank|Math")
+	static bool IsSpeedingUp(float CurrentSpeed, float TargetSpeed);
 
 	/** Frame-rate independent exponential smoothing. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Math")

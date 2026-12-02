@@ -129,7 +129,7 @@ bool FTankStraightAndNeutralTest::RunTest(const FString& Parameters)
 	const FDriveResult Forward = Drive(FVector2D(0.0, 1.0), 5.0f);
 	TestTrue(TEXT("full throttle drives straight ahead"), Forward.End.X - Forward.Start.X > 800.0);
 	TestTrue(TEXT("no heading change without steering"), FMath::Abs(Forward.YawChange) < 0.01f);
-	TestTrue(TEXT("speed builds up gradually, not instantly (acceleration)"), Forward.FinalSpeed <= 450.0f + 0.1f);
+	TestTrue(TEXT("never above top speed"), Forward.FinalSpeed <= FTankDriveTuning().MaximumForwardSpeed + 0.1f);
 
 	const FDriveResult Reverse = Drive(FVector2D(0.0, -1.0), 3.0f);
 	TestTrue(TEXT("pulling back reverses"), Reverse.End.X < Reverse.Start.X - 100.0);
@@ -151,6 +151,55 @@ bool FTankStraightAndNeutralTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("releasing the stick decelerates"), SpeedAfterRelease < SpeedWhileDriving && SpeedAfterRelease > 0.0f);
 	TestTrue(TEXT("and eventually stops"), FMath::IsNearlyZero(Tank->GetTankMovement()->CurrentSpeed, 0.01f));
 	TestTrue(TEXT("follows the ground at its ride height"), FMath::IsNearlyEqual(Tank->GetActorLocation().Z, 90.0, 1.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankAccelerationTest, "Tank.Movement.PicksUpSpeedLikeATank", TankTestFlags)
+bool FTankAccelerationTest::RunTest(const FString& Parameters)
+{
+	FWorld Test;
+	ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(ATankVehicle::StaticClass(), FTransform(FVector(0, 0, 90)));
+	UTankMovementComponent* Movement = Tank->GetTankMovement();
+	Test.Tick(0.1f);
+	const float Top = Movement->Tuning.MaximumForwardSpeed;
+	TestTrue(FString::Printf(TEXT("top speed is at least 32 km/h (%.0f km/h)"), Top * 0.036f), Top >= 900.0f);
+
+	// Full throttle from a standstill, speed every half second.
+	Tank->SetFallbackInputs(FVector2D(0.0, 1.0), FVector2D::ZeroVector);
+	TArray<float> Speeds;
+	for (int32 Step = 0; Step < 20; ++Step)
+	{
+		Test.Tick(0.5f);
+		Speeds.Add(Movement->CurrentSpeed);
+	}
+	FString Curve;
+	for (const float Speed : Speeds)
+	{
+		Curve += FString::Printf(TEXT("%.0f "), Speed * 0.036f);
+	}
+	AddInfo(FString::Printf(TEXT("km/h every 0.5 s: %s"), *Curve));
+
+	TestTrue(FString::Printf(TEXT("not at full speed straight away (%.0f cm/s after 0.5 s)"), Speeds[0]), Speeds[0] < Top * 0.1f);
+	TestTrue(TEXT("the engine needs a moment: the second half second gains more than the first"), Speeds[1] - Speeds[0] > Speeds[0]);
+	TestTrue(FString::Printf(TEXT("pulls hard from low speed, less near the top (%.0f vs %.0f per second)"), Speeds[3] - Speeds[1], Speeds[11] - Speeds[9]),
+		Speeds[3] - Speeds[1] > (Speeds[11] - Speeds[9]) * 1.5f);
+	TestTrue(FString::Printf(TEXT("somewhere around half speed after 2.5 s (%.0f)"), Speeds[4]), Speeds[4] > Top * 0.3f && Speeds[4] < Top * 0.75f);
+	for (int32 Index = 1; Index < Speeds.Num(); ++Index)
+	{
+		if (Speeds[Index] < Speeds[Index - 1] - 0.01f)
+		{
+			AddError(TEXT("speed dropped while the throttle was held"));
+			break;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("reaches top speed in the end (%.0f)"), Speeds.Last()), Speeds.Last() > Top * 0.97f && Speeds.Last() <= Top + 0.1f);
+
+	// Let go and brake back: the tank does not stop dead.
+	Tank->SetFallbackInputs(FVector2D(0.0, -1.0), FVector2D::ZeroVector);
+	Test.Tick(0.5f);
+	TestTrue(FString::Printf(TEXT("braking takes time (%.0f cm/s after 0.5 s)"), Movement->CurrentSpeed), Movement->CurrentSpeed > Top * 0.5f);
+	Test.Tick(3.0f);
+	TestTrue(TEXT("and then backs up"), Movement->CurrentSpeed < 0.0f);
 	return true;
 }
 
@@ -239,7 +288,7 @@ bool FTankHillTest::RunTest(const FString& Parameters)
 		UTankMovementComponent* Movement = Tank->GetTankMovement();
 		Test.Tick(0.1f);
 		Tank->SetFallbackInputs(FVector2D(0.0, 1.0), FVector2D::ZeroVector);
-		Test.Tick(7.0f);
+		Test.Tick(5.0f);
 		const FVector End = Tank->GetActorLocation();
 		const double Expected = (End.X - 600.0) * FMath::Tan(FMath::DegreesToRadians(15.0)) + 90.0;
 		TestTrue(FString::Printf(TEXT("drove onto the hill (x %.0f)"), End.X), End.X > 1500.0);

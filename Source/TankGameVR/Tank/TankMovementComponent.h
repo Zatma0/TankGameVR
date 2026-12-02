@@ -107,6 +107,10 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Tank|State")
 	bool bBlockedLastFrame = false;
 
+	/** 0..1, how hard the engine is pulling right now (builds up over AccelerationBuildUp). */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Tank|State")
+	float EnginePull = 0.0f;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
