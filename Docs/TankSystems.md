@@ -5,6 +5,18 @@ target cycling with a moving crosshair, the Aim Assist setting, an overview came
 HE rounds, a cigarette, a fire extinguisher, a smoke grenade switch, three enemy types and the wave/arena flow.
 UE 5.8.3, built on the VR Template (`BP_XRPawn` and its grab system are used as they are).
 
+## Opening the project
+
+- Needs Unreal Engine **5.8** (any 5.8.x). Clone the repo (or download the zip) and double-click
+  `TankGameVR.uproject`.
+- The C++ part comes already built (`Binaries/Win64/UnrealEditor-TankGameVR.dll`), so Visual Studio is not needed
+  just to open and play. If Unreal still asks to rebuild `TankGameVR`, the engine is not 5.8.
+- Changing the C++ code needs Visual Studio 2022 with "Game development with C++" and the Windows SDK. After a
+  change, build `Development Editor` and commit the new dll with the source. If git refuses a pull because the dll
+  changed on your side, throw your copy away (`git checkout -- Binaries`) and pull again.
+- Never save Blueprints if the editor showed "missing module" or "failed to load" warnings at start: they would be
+  saved broken.
+
 ## Try it
 
 - **Headset:** open `Content/TankGame/Maps/LV_TankTest` and press **VR Preview**. You board the tank automatically
@@ -59,6 +71,11 @@ The project uses the engine's **Cable Component** plugin (enabled in the `.uproj
   climbs.
 - However high the tank is placed in a level, it sits down on the ground at start (`RideHeight` 90 cm).
 - The rider is attached to the seat; the camera is never rotated by code.
+- Top speed `MaximumForwardSpeed` 1000 cm/s (36 km/h), reverse 400 (14 km/h), 550 at full steering.
+- Speeding up feels like an engine, not a switch: `Acceleration` (300 cm/s per second) is the pull from a standstill,
+  only `AccelerationAtTopSpeed` (30 %) of it is left near the top, and after the throttle opens the pull builds up
+  over `AccelerationBuildUp` (0.6 s). Full throttle: about 20 km/h after 2.5 s, top speed after about 6 s. The engine
+  sound revs at once and the tank follows.
 - All tuning values are on `TankMovement` in `BP_PlayerTank` (dead zone, sensitivity, curve, speeds, acceleration,
   braking, turn rate, comfort limits). Speeds are cm/s, turn rates deg/s. Defaults are starting points for headset
   tuning.
@@ -97,11 +114,14 @@ out the case stub (modern rounds have a combustible case, only the stub is left)
 - `UTankShellComponent` (`ShellA/B/C`, rack left of the seat): a grabbable round. Pivot in the middle, +X = nose
   (`NoseOffset`). Released anywhere, it slides back to its slot. After firing, the slot refills after `RefillDelay`.
 - `UTankBreechComponent` (`Breech`): placed at the breech mouth, +X into the gun.
-  - A held round is accepted only if its nose is within `CaptureRadius` of the mouth and it is within `CaptureAngle`
-    of the bore. Then it can only slide along the bore.
-  - Pushed past `RamThreshold` x `RamDepth`, the round slides home, the wedge (`BreechBlock`) closes, the
+  - A held round is caught when its front half (nose to middle) comes within `CaptureRadius` (22 cm) of the mouth,
+    from behind, and it is within `CaptureAngle` (55 deg) of the bore. It is then lined up by itself and can only
+    slide along the bore. (It used to need the tip right at the mouth and a near-perfect angle, which was fiddly in
+    the headset.)
+  - Pushed past `RamThreshold` x `RamDepth` (25 cm), the round slides home, the wedge (`BreechBlock`) closes, the
     `ReadyLamp` lights and the display shows **UP - READY TO FIRE**.
-  - Let go half way and the round goes back to the rack; pull it back out past `ExitMargin` and it is free again.
+  - Let go with the nose at least `SeatOnReleaseDepth` (8 cm) in and it slides home by itself. Let go right at the
+    mouth and it goes back to the rack; pull it back out past `ExitMargin` (30 cm) and it is free again.
   - After a shot: recoil (`RecoilDistance`), the breech opens and the `CasingStub` flies onto the floor.
   - `AutoLoad()` (R / gamepad X) does the same without hands, for monitor play.
 - `UTankCannonComponent` (`Cannon`): `Fire()` works only when loaded (otherwise a click). It spawns
@@ -206,22 +226,20 @@ The switches are on the director (`bCreateNavigationIfMissing`, `bBlockMeshesWit
 get a box.
 
 **A spawner of the level's own** (Ugurkan's `BP_EnemySpawner` with `BP_EnemyBase`).
-Every `BP_EnemyBase` his spawner creates is swapped for the real enemy of that type (`SpawnedEnemyType`: tank,
-armored car, AT gun): his actor stays as a hidden stand-in attached to ours, and when ours is destroyed his
-`OnEnemyDied` dispatcher fires and the stand-in is removed. If his spawner removes its enemy, ours goes too.
+Every `BP_EnemyBase` his spawner creates is swapped for the real enemy of that type: the DT row it was given
+(`EnemyBase_RowName`: `Tank_Row`, `ArmoredCar_Row`, `AntiTank_Row`), or `SpawnedEnemyType` when there is no row. His
+actor stays as a hidden stand-in attached to ours, and when ours is destroyed his `OnEnemyDied` dispatcher fires and
+the stand-in is removed. If his spawner removes its enemy, ours goes too (his `WaveOver` clears the field that way).
 
-- His spawner tells the director at BeginPlay and at every `WaveBeginning` which wave it is and how long until the
-  next one (`SetExternalWave(Number, SecondsToNextWave)`). From then on his spawner decides when and what; the
-  director only spawns the vehicle, keeps score and handles game over and restart. Without such a call the director
-  runs its own waves until his first enemy appears, then hands over.
-- How his spawner picks: each wave raises three rates (`Max..._SpawnRateBase`: cars every wave, tanks every 3rd,
-  AT guns every 7th). `PickEnemyType` treats them as weights: roll 1..(sum of the rates); up to the car rate = car,
-  up to car + tank = tank, the rest = AT gun. Rates 3 / 1 / 0 give 75% cars, 25% tanks. `SpawnNextEnemy` sends
-  `MaxSpawnedEnemyValue` enemies one by one (`EnemyMinSpawnDelay`-`EnemyMaxSpawnDelay` apart), each to
-  `GetHiddenSpawnTransformByIndex`.
-- Wave panel: `WBP_HUDTimer` (parent `UTankWaveHudWidget`) shows wave, `NEXT WAVE m:ss` and the enemies still out by
-  type, top middle of the monitor; the spawner adds it with `ShowWaveHud`. In VR the same wave and timer are on the
-  cockpit display. A designed WBP can bind its own texts to `GetWaveText` / `GetTimerText` / `GetEnemiesText`.
+- With his first enemy the director hands the waves over: from then on his spawner decides when and what; the
+  director only spawns the vehicle, keeps score and handles game over and restart. The cockpit display shows his
+  `WaveCount`. A spawner can also report itself with `SetExternalWave(Number, SecondsToNextWave)`; then the display
+  shows the time to the next wave too.
+- How his spawner picks: `WeightCalculation` adds up the three rates (`Max..._SpawnRateBase`), `PickEnemyType`
+  rolls 1..sum: up to the car rate = car, up to car + tank = tank, the rest = AT gun. Rates 3 / 1 / 0 give 75% cars,
+  25% tanks.
+- His own wave HUD is `WBP_TankGameHUD`. `UTankWaveHudWidget` (wave, `NEXT WAVE m:ss`, enemies by type) is still
+  there for a WBP that wants it: `ShowWaveHud`, or bind texts to `GetWaveText` / `GetTimerText` / `GetEnemiesText`.
 - The enemy appears where his spawner put it if that is free, level ground away from the player and out of the
   player's sight; otherwise at one of the usual spawn spots (also out of sight).
 - Any other Blueprint spawner can use the same hook: `SetPlaceholderEnemyClass(Class, TypeVariable, DiedEvent)`, or
@@ -465,8 +483,8 @@ driving, jolt on a shot or hit).
 6. Menu → Aim Assist Off: lock clears, the orange stick aims freely; the setting survives a restart.
 7. X button: overview camera and back. The cut should feel fine.
 8. Eye height wrong? Use **Reset Orientation** in the menu (calibration runs about 1 s after boarding).
-9. Rack and breech within reach on the left? Grip a round, put it nose-first into the breech, push: clunk, green
-   lamp, display says UP. Sideways it must not go in.
+9. Rack and breech within reach on the left? Grip a round, bring it roughly nose-first to the breech, push: clunk,
+   green lamp, display says UP. A short push and letting go loads it too. Sideways it must not go in.
 10. Trigger: shot, flash, kick in both hands, breech recoils and opens, stub drops on the floor; the enemy takes two
     hits. Trigger while empty: just a click. The menu laser still clicks with the trigger.
 11. Cigarette to the mouth: ember glows; take it away: smoke in front of you; release: back to the ashtray.

@@ -1,4 +1,10 @@
-Binaries/
+# Editor build of the game module is kept so the project opens without Visual Studio.
+# Rebuild and commit it together with any C++ change.
+Binaries/*
+!Binaries/Win64/
+Binaries/Win64/*
+!Binaries/Win64/UnrealEditor-TankGameVR.dll
+!Binaries/Win64/UnrealEditor.modules
 DerivedDataCache/
 Intermediate/
 Saved/
