@@ -143,6 +143,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Arena")
 	bool HasExternalWaves() const { return bExternalWaves; }
 
+	/** True once a spawner has called SetExternalWave. */
+	bool HasWaveReports() const { return bWaveReports; }
+
 	/** Wave number to show while another spawner runs the waves. */
 	UFUNCTION(BlueprintCallable, Category = "Arena")
 	void SetExternalWaveNumber(int32 Number);
@@ -261,6 +264,7 @@ private:
 	int32 Kills = 0;
 	float LastRepair = 0.0f;
 	bool bExternalWaves = false;
+	bool bWaveReports = false;
 	// World time the other spawner's next wave starts, < 0 if it did not say.
 	double ExternalNextWaveTime = -1.0;
 };

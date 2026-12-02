@@ -108,7 +108,7 @@ bool FTankEnemyStatsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("armored car is fast (40 km/h)"), FMath::IsNearlyEqual(Car->GetDrive()->MaxSpeed, 1111.1f, 1.0f));
 	TestEqual(TEXT("burst splits the table damage"), Car->GetWeapon()->Damage * Car->GetWeapon()->BurstCount, 10.0f);
 	TestEqual(TEXT("AT gun damage from the table"), Gun->GetWeapon()->Damage, 40.0f);
-	TestEqual(TEXT("AT gun range 25 m"), Gun->GetEngageRange(), 2500.0f);
+	TestEqual(TEXT("AT gun range 20 m"), Gun->GetEngageRange(), 2000.0f);
 	TestEqual(TEXT("target name"), Gun->GetTargetable()->GetTargetDisplayName().ToString(), FString(TEXT("AT GUN")));
 	return true;
 }

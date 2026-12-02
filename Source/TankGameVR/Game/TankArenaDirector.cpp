@@ -135,6 +135,7 @@ void ATankArenaDirector::SetExternalWaveNumber(int32 Number)
 void ATankArenaDirector::SetExternalWave(int32 Number, float SecondsToNextWave)
 {
 	SetExternalWaves(true);
+	bWaveReports = true;
 	Wave = FMath::Max(0, Number);
 	ExternalNextWaveTime = SecondsToNextWave > 0.0f && GetWorld() ? GetWorld()->GetTimeSeconds() + SecondsToNextWave : -1.0;
 }

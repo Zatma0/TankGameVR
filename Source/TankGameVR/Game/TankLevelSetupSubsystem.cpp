@@ -27,6 +27,10 @@ namespace
 
 	// Ugurkan's Blueprints. Only looked up by name, so a checkout without them just skips that part.
 	const TCHAR* const PlaceholderEnemyPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase");
+	const TCHAR* const SpawnerPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner");
+	const FName SpawnerWaveProperty(TEXT("WaveCount"));
+	// His spawner names the DT row (Tank_Row, ArmoredCar_Row, AntiTank_Row) on the enemy right after spawning it.
+	const FName PlaceholderRowProperty(TEXT("EnemyBase_RowName"));
 
 	UClass* LoadBlueprintClassIfThere(const FString& Package)
 	{
@@ -50,6 +54,26 @@ namespace
 			return static_cast<int32>(Number->GetSignedIntPropertyValue(Number->ContainerPtrToValuePtr<void>(Object)));
 		}
 		return 0;
+	}
+
+	/** Enemy type from the DT row name the spawner gave it, -1 if there is none. */
+	int32 TypeFromRowName(const UObject* Object)
+	{
+		const FNameProperty* Property = FindFProperty<FNameProperty>(Object->GetClass(), PlaceholderRowProperty);
+		const FString Row = Property ? Property->GetPropertyValue_InContainer(Object).ToString() : FString();
+		if (Row.Contains(TEXT("AntiTank")))
+		{
+			return static_cast<int32>(ETankEnemyType::AntiTank);
+		}
+		if (Row.Contains(TEXT("ArmoredCar")))
+		{
+			return static_cast<int32>(ETankEnemyType::ArmoredCar);
+		}
+		if (Row.Contains(TEXT("Tank")))
+		{
+			return static_cast<int32>(ETankEnemyType::Tank);
+		}
+		return -1;
 	}
 
 	/** Fires a Blueprint event dispatcher by name; object inputs get the actor itself. */
@@ -94,6 +118,7 @@ void UTankLevelSetupSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		PlaceholderClass = LoadBlueprintClassIfThere(PlaceholderEnemyPackage);
 	}
+	SpawnerClass = LoadBlueprintClassIfThere(SpawnerPackage);
 	WatchForPlaceholders();
 	// Only levels that are meant for the tank.
 	for (TActorIterator<ATankVehicle> It(&InWorld); It; ++It)
@@ -342,7 +367,8 @@ void UTankLevelSetupSubsystem::Replace(AActor* Placeholder)
 	{
 		UE_LOG(LogTankGame, Log, TEXT("The level's own spawner has started sending enemies: the director leaves the waves to it"));
 	}
-	const ETankEnemyType Type = static_cast<ETankEnemyType>(FMath::Clamp(ReadIndex(Placeholder, PlaceholderTypeProperty), 0, 2));
+	const int32 FromRow = TypeFromRowName(Placeholder);
+	const ETankEnemyType Type = static_cast<ETankEnemyType>(FMath::Clamp(FromRow >= 0 ? FromRow : ReadIndex(Placeholder, PlaceholderTypeProperty), 0, 2));
 	const FTransform Where = Director->FindEnemySpotNear(Placeholder->GetActorLocation(), Type);
 	ATankEnemy* Ours = Director->SpawnEnemy(Type, Where);
 	if (!Ours)
@@ -416,6 +442,25 @@ void UTankLevelSetupSubsystem::HandleActorDestroyed(AActor* Actor)
 	}
 }
 
+void UTankLevelSetupSubsystem::ReadSpawnerWave()
+{
+	UWorld* World = GetWorld();
+	if (!Spawner.IsValid() && SpawnerClass)
+	{
+		for (TActorIterator<AActor> It(World, SpawnerClass); It; ++It)
+		{
+			Spawner = *It;
+			break;
+		}
+	}
+	// Only for a spawner that does not call SetExternalWave itself.
+	ATankArenaDirector* Director = Spawner.IsValid() ? ATankArenaDirector::GetDirector(World) : nullptr;
+	if (Director && Director->HasExternalWaves() && !Director->HasWaveReports() && Spawner->GetClass()->FindPropertyByName(SpawnerWaveProperty))
+	{
+		Director->SetExternalWaveNumber(ReadIndex(Spawner.Get(), SpawnerWaveProperty));
+	}
+}
+
 void UTankLevelSetupSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -435,5 +480,11 @@ void UTankLevelSetupSubsystem::Tick(float DeltaTime)
 			Pending.RemoveAt(Index);
 			Replace(Placeholder);
 		}
+	}
+	WaveTimer -= DeltaTime;
+	if (WaveTimer <= 0.0f && SpawnerClass)
+	{
+		WaveTimer = 1.0f;
+		ReadSpawnerWave();
 	}
 }
