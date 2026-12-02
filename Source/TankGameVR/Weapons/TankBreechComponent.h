@@ -42,13 +42,13 @@ class TANKGAMEVR_API UTankBreechComponent : public USceneComponent
 public:
 	UTankBreechComponent();
 
-	/** Nose must be this close to the mouth to go in. */
+	/** The front half of the round (nose to middle) must come this close to the mouth to go in. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "1.0", Units = "Centimeters"))
-	float CaptureRadius = 12.0f;
+	float CaptureRadius = 22.0f;
 
-	/** Max angle between the round and the bore. */
+	/** Max angle between the round and the bore. The round is lined up by itself once caught. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "1.0", ClampMax = "90.0", Units = "Degrees"))
-	float CaptureAngle = 35.0f;
+	float CaptureAngle = 55.0f;
 
 	/** Nose depth when fully home. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "5.0", Units = "Centimeters"))
@@ -56,11 +56,15 @@ public:
 
 	/** Share of RamDepth after which the breech takes over and closes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float RamThreshold = 0.8f;
+	float RamThreshold = 0.5f;
+
+	/** Let go with the nose at least this deep and the round slides home by itself. Less: back to the rack. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "0.0", Units = "Centimeters"))
+	float SeatOnReleaseDepth = 8.0f;
 
 	/** Pull the nose this far back out of the mouth to take the round out again. Keep it above CaptureRadius. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "1.0", Units = "Centimeters"))
-	float ExitMargin = 15.0f;
+	float ExitMargin = 30.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "0.05", Units = "Seconds"))
 	float CloseTime = 0.35f;
@@ -231,6 +235,7 @@ private:
 	float StateTime = 0.0f;
 	float RamProgress = 0.0f;
 	float CloseStartPosition = 0.0f;
+	float HeldRailPosition = 0.0f;
 	float BlockAlpha = 0.0f;
 	float CasingRemaining = 0.0f;
 	bool bCasingFlying = false;

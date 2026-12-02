@@ -203,11 +203,16 @@ void UTankBreechComponent::TryCapture()
 		{
 			continue;
 		}
-		if (FVector::Dist(Round->GetNoseLocation(), Mouth) > CaptureRadius || FVector::DotProduct(Round->GetForwardVector(), Bore) < MinDot)
+		// Anywhere on the front half near the mouth will do, the hand doesn't have to hit it with the tip.
+		const FVector Middle = Round->GetComponentLocation();
+		const FVector Near = FMath::ClosestPointOnSegment(Mouth, Middle, Round->GetNoseLocation());
+		const bool bFromBehind = FVector::DotProduct(Middle - Mouth, Bore) < 0.0;
+		if (!bFromBehind || FVector::Dist(Near, Mouth) > CaptureRadius || FVector::DotProduct(Round->GetForwardVector(), Bore) < MinDot)
 		{
 			continue;
 		}
 		Round->SetRail(this, RailMinFor(Round), RailMaxFor(Round));
+		HeldRailPosition = Round->GetRailPosition();
 		Shell = Round;
 		LoadedType = Round->RoundType;
 		SetState(ETankBreechState::Ramming);
@@ -220,14 +225,23 @@ void UTankBreechComponent::TryCapture()
 void UTankBreechComponent::UpdateRamming()
 {
 	UTankShellComponent* Round = Shell.Get();
+	if (Round && !Round->IsHeld() && HeldRailPosition + Round->NoseOffset >= SeatOnReleaseDepth)
+	{
+		// Let go with the nose in the chamber: it slides home on its own.
+		Round->SetRail(this, RailMinFor(Round), RailMaxFor(Round));
+		Round->MoveOnRail(HeldRailPosition);
+		StartClosing(nullptr);
+		return;
+	}
 	if (!Round || !Round->IsOnRail(this) || !Round->IsHeld())
 	{
-		// Let go before it was in far enough: it goes back to the rack by itself.
+		// Let go at the mouth: it goes back to the rack by itself.
 		Shell = nullptr;
 		SetState(ETankBreechState::Open);
 		return;
 	}
-	const float Depth = Round->GetRailPosition() + Round->NoseOffset;
+	HeldRailPosition = Round->GetRailPosition();
+	const float Depth = HeldRailPosition + Round->NoseOffset;
 	RamProgress = FMath::Clamp(Depth / RamDepth, 0.0f, 1.0f);
 	if (Depth <= -ExitMargin + 0.01f)
 	{

@@ -57,6 +57,14 @@ namespace TankWeaponTests
 			Test.Tick(0.05f);
 		}
 
+		/** Puts the round's middle at Middle with the given rotation (the hand holds it at its middle). */
+		void HoldRoundAt(const FVector& Middle, const FQuat& Rotation)
+		{
+			Hand->SetWorldRotation(Rotation * Round->GetComponentQuat().Inverse() * Hand->GetComponentQuat());
+			Hand->SetWorldLocation(Middle);
+			Test.Tick(0.05f);
+		}
+
 		void Push(float Centimeters, int32 Steps = 10)
 		{
 			for (int32 Step = 0; Step < Steps; ++Step)
@@ -162,14 +170,57 @@ bool FTankWrongAngleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("pulled back out"), Gun.Breech->GetState(), ETankBreechState::Open);
 	TestTrue(TEXT("still in the hand, off the rail"), Gun.Round->IsHeld() && !Gun.Round->IsOnRail());
 
-	// Half way in and let go: it slides back to the rack.
+	// Only just at the mouth and let go: it goes back to the rack.
 	Gun.BringToMouth();
-	Gun.Push(15.0f, 3);
-	TestEqual(TEXT("half way"), Gun.Breech->GetState(), ETankBreechState::Ramming);
+	Gun.Push(4.0f, 2);
+	TestEqual(TEXT("at the mouth"), Gun.Breech->GetState(), ETankBreechState::Ramming);
 	Gun.Round->ReleaseHand();
 	Gun.Test.Tick(1.5f);
 	TestEqual(TEXT("breech open again"), Gun.Breech->GetState(), ETankBreechState::Open);
 	TestTrue(TEXT("round back in the rack"), Gun.Round->IsAtHome() && Gun.Round->GetRelativeTransform().Equals(Gun.Round->GetHomeRelativeTransform(), 0.1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankForgivingLoadTest, "Tank.Weapons.LoadingIsForgiving", TankTestFlags)
+bool FTankForgivingLoadTest::RunTest(const FString& Parameters)
+{
+	FGunTest Gun;
+	Gun.Grab(Gun.Round);
+	const FTransform Mouth = Gun.Breech->GetComponentTransform();
+	const FVector Bore = Mouth.GetUnitAxis(EAxis::X);
+	const FVector Side = Mouth.GetUnitAxis(EAxis::Y);
+	const float Nose = Gun.Round->NoseOffset;
+	auto NoseOffAxis = [&]()
+	{
+		const FVector Local = Mouth.InverseTransformPosition(Gun.Round->GetNoseLocation());
+		return FVector2D(Local.Y, Local.Z).Size();
+	};
+
+	// Lined up but 18 cm off to the side: caught and pulled onto the bore.
+	Gun.HoldRoundAt(Mouth.GetLocation() - Bore * (Nose + 2.0) + Side * 18.0, Mouth.GetRotation());
+	TestEqual(TEXT("caught from the side"), Gun.Breech->GetState(), ETankBreechState::Ramming);
+	TestTrue(FString::Printf(TEXT("and put on the bore axis (%.1f cm off)"), NoseOffAxis()), NoseOffAxis() < 0.5);
+	Gun.Push(-40.0f, 8);
+	TestEqual(TEXT("pulled back out"), Gun.Breech->GetState(), ETankBreechState::Open);
+
+	// Tilted 45 degrees: still goes in and is straightened.
+	const FQuat Tilted = FQuat(Side, FMath::DegreesToRadians(-45.0f)) * Mouth.GetRotation();
+	Gun.HoldRoundAt(Mouth.GetLocation() - Tilted.GetForwardVector() * (Nose + 3.0), Tilted);
+	TestEqual(TEXT("tilted round is caught"), Gun.Breech->GetState(), ETankBreechState::Ramming);
+	TestTrue(FString::Printf(TEXT("and lined up with the bore (%.1f deg)"), FMath::RadiansToDegrees(Gun.Round->GetComponentQuat().AngularDistance(Mouth.GetRotation()))),
+		Gun.Round->GetComponentQuat().AngularDistance(Mouth.GetRotation()) < 0.01);
+
+	// A short push and let go: it slides home by itself.
+	Gun.Push(10.0f, 4);
+	const float Depth = Mouth.InverseTransformPosition(Gun.Round->GetNoseLocation()).X;
+	TestTrue(FString::Printf(TEXT("nose in the chamber, not yet far enough to close (%.1f cm)"), Depth),
+		Depth > Gun.Breech->SeatOnReleaseDepth && Gun.Breech->GetState() == ETankBreechState::Ramming);
+	Gun.Round->ReleaseHand();
+	Gun.Test.Tick(0.6f);
+	TestTrue(TEXT("loaded after letting go"), Gun.Breech->IsLoaded());
+	TestTrue(FString::Printf(TEXT("round fully home (%.1f cm)"), Mouth.InverseTransformPosition(Gun.Round->GetNoseLocation()).X),
+		FMath::IsNearlyEqual(Mouth.InverseTransformPosition(Gun.Round->GetNoseLocation()).X, Gun.Breech->RamDepth, 0.5));
+	TestTrue(TEXT("fires"), Gun.Tank->Fire());
 	return true;
 }
 
