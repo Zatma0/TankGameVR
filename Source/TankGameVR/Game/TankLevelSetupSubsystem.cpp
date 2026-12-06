@@ -29,6 +29,7 @@ namespace
 	const TCHAR* const PlaceholderEnemyPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase");
 	const TCHAR* const SpawnerPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner");
 	const FName SpawnerWaveProperty(TEXT("WaveCount"));
+	const FName SpawnerPlayerDeathEvent(TEXT("PlayerDeath"));
 	// His spawner names the DT row (Tank_Row, ArmoredCar_Row, AntiTank_Row) on the enemy right after spawning it.
 	const FName PlaceholderRowProperty(TEXT("EnemyBase_RowName"));
 
@@ -123,6 +124,7 @@ void UTankLevelSetupSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	// Only levels that are meant for the tank.
 	for (TActorIterator<ATankVehicle> It(&InWorld); It; ++It)
 	{
+		BindPlayer();
 		SetUpLevel();
 		break;
 	}
@@ -442,19 +444,52 @@ void UTankLevelSetupSubsystem::HandleActorDestroyed(AActor* Actor)
 	}
 }
 
-void UTankLevelSetupSubsystem::ReadSpawnerWave()
+void UTankLevelSetupSubsystem::BindPlayer()
 {
-	UWorld* World = GetWorld();
+	if (PlayerHealth.IsValid())
+	{
+		return;
+	}
+	for (TActorIterator<ATankVehicle> It(GetWorld()); It; ++It)
+	{
+		if (UTankHealthComponent* Health = It->FindComponentByClass<UTankHealthComponent>())
+		{
+			PlayerHealth = Health;
+			Health->OnDied.AddUniqueDynamic(this, &UTankLevelSetupSubsystem::HandlePlayerDied);
+		}
+		break;
+	}
+}
+
+AActor* UTankLevelSetupSubsystem::FindSpawner()
+{
 	if (!Spawner.IsValid() && SpawnerClass)
 	{
-		for (TActorIterator<AActor> It(World, SpawnerClass); It; ++It)
+		for (TActorIterator<AActor> It(GetWorld(), SpawnerClass); It; ++It)
 		{
 			Spawner = *It;
 			break;
 		}
 	}
+	return Spawner.Get();
+}
+
+void UTankLevelSetupSubsystem::HandlePlayerDied(UTankHealthComponent* HealthComponent, AActor* Killer)
+{
+	AActor* LevelSpawner = FindSpawner();
+	UFunction* Event = LevelSpawner ? LevelSpawner->FindFunction(SpawnerPlayerDeathEvent) : nullptr;
+	if (Event && Event->ParmsSize == 0)
+	{
+		UE_LOG(LogTankGame, Log, TEXT("Player tank destroyed, telling %s"), *LevelSpawner->GetName());
+		LevelSpawner->ProcessEvent(Event, nullptr);
+	}
+}
+
+void UTankLevelSetupSubsystem::ReadSpawnerWave()
+{
+	UWorld* World = GetWorld();
 	// Only for a spawner that does not call SetExternalWave itself.
-	ATankArenaDirector* Director = Spawner.IsValid() ? ATankArenaDirector::GetDirector(World) : nullptr;
+	ATankArenaDirector* Director = FindSpawner() ? ATankArenaDirector::GetDirector(World) : nullptr;
 	if (Director && Director->HasExternalWaves() && !Director->HasWaveReports() && Spawner->GetClass()->FindPropertyByName(SpawnerWaveProperty))
 	{
 		Director->SetExternalWaveNumber(ReadIndex(Spawner.Get(), SpawnerWaveProperty));
@@ -485,6 +520,7 @@ void UTankLevelSetupSubsystem::Tick(float DeltaTime)
 	if (WaveTimer <= 0.0f && SpawnerClass)
 	{
 		WaveTimer = 1.0f;
+		BindPlayer();
 		ReadSpawnerWave();
 	}
 }

@@ -235,9 +235,12 @@ the stand-in is removed. If his spawner removes its enemy, ours goes too (his `W
   director only spawns the vehicle, keeps score and handles game over and restart. The cockpit display shows his
   `WaveCount`. A spawner can also report itself with `SetExternalWave(Number, SecondsToNextWave)`; then the display
   shows the time to the next wave too.
-- How his spawner picks: `WeightCalculation` adds up the three rates (`Max..._SpawnRateBase`), `PickEnemyType`
-  rolls 1..sum: up to the car rate = car, up to car + tank = tank, the rest = AT gun. Rates 3 / 1 / 0 give 75% cars,
-  25% tanks.
+- How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
+  `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. Waves 1-10
+  are armored cars only, tanks join from wave 11, AT guns after wave 20.
+- When our tank is destroyed his spawner gets its `PlayerDeath` event (from `UTankLevelSetupSubsystem`): it sets
+  `PlayerAlive` to false, stops the waves and clears the enemies. The player's own state is on the tank:
+  `BP_PlayerTank` > `Health` (`IsDead`, `OnDied`), no separate bool needed.
 - His own wave HUD is `WBP_TankGameHUD`. `UTankWaveHudWidget` (wave, `NEXT WAVE m:ss`, enemies by type) is still
   there for a WBP that wants it: `ShowWaveHud`, or bind texts to `GetWaveText` / `GetTimerText` / `GetEnemiesText`.
 - The enemy appears where his spawner put it if that is free, level ground away from the player and out of the

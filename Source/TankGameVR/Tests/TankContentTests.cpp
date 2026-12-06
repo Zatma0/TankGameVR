@@ -649,66 +649,25 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		const FIntProperty* Property = FindFProperty<FIntProperty>(Spawner->GetClass(), Name);
 		return Property ? Property->GetPropertyValue_InContainer(Spawner) : -1;
 	};
-	auto SetRates = [Spawner](int32 Car, int32 Tank, int32 AntiTank)
+	auto ReadFloat = [Spawner](const TCHAR* Name)
 	{
-		const TPair<const TCHAR*, int32> Rates[] = { { TEXT("MaxArmoredCar_SpawnRateBase"), Car }, { TEXT("MaxTank_SpawnRateBase"), Tank }, { TEXT("MaxAntiTank_SpawnRateBase"), AntiTank } };
-		for (const TPair<const TCHAR*, int32>& Rate : Rates)
-		{
-			if (const FIntProperty* Property = FindFProperty<FIntProperty>(Spawner->GetClass(), Rate.Key))
-			{
-				Property->SetPropertyValue_InContainer(Spawner, Rate.Value);
-			}
-		}
-		if (UFunction* Weights = Spawner->FindFunction(TEXT("WeightCalculation")))
-		{
-			Spawner->ProcessEvent(Weights, nullptr);
-		}
+		const FNumericProperty* Property = FindFProperty<FNumericProperty>(Spawner->GetClass(), Name);
+		return Property ? Property->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Spawner)) : -1.0;
 	};
-	// PickEnemyType gives the DT row; counted here as 0 tank, 1 car, 2 AT gun.
-	UFunction* PickFunction = Spawner->FindFunction(TEXT("PickEnemyType"));
-	if (!TestNotNull(TEXT("the spawner has PickEnemyType"), PickFunction))
+	auto ReadBool = [Spawner](const TCHAR* Name)
 	{
-		return false;
-	}
-	auto Picks = [this, Spawner, PickFunction](int32 Count)
-	{
-		TArray<int32> Found = { 0, 0, 0 };
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			FStructOnScope Params(PickFunction);
-			Spawner->ProcessEvent(PickFunction, Params.GetStructMemory());
-			const FNameProperty* RowProperty = FindFProperty<FNameProperty>(PickFunction, TEXT("RowName"));
-			const FString Row = RowProperty ? RowProperty->GetPropertyValue_InContainer(Params.GetStructMemory()).ToString() : FString();
-			const int32 Type = Row == TEXT("Tank_Row") ? 0 : Row == TEXT("ArmoredCar_Row") ? 1 : Row == TEXT("AntiTank_Row") ? 2 : -1;
-			if (Type < 0)
-			{
-				AddError(FString::Printf(TEXT("PickEnemyType gave row '%s'"), *Row));
-				break;
-			}
-			++Found[Type];
-		}
-		return Found;
+		const FBoolProperty* Property = FindFProperty<FBoolProperty>(Spawner->GetClass(), Name);
+		return Property && Property->GetPropertyValue_InContainer(Spawner);
 	};
 
-	// Rates are weights: 3 / 1 / 0 means three cars for every tank and no AT guns.
-	SetRates(3, 1, 0);
-	const int32 Rolls = 4000;
-	const TArray<int32> Mixed = Picks(Rolls);
-	const float CarShare = Mixed[1] / float(Rolls);
-	TestTrue(FString::Printf(TEXT("about 75%% cars (%.1f%%)"), CarShare * 100.0f), CarShare > 0.71f && CarShare < 0.79f);
-	TestTrue(FString::Printf(TEXT("about 25%% tanks (%d)"), Mixed[0]), Mixed[0] > Rolls * 0.21f && Mixed[0] < Rolls * 0.29f);
-	TestEqual(TEXT("no AT gun at rate 0"), Mixed[2], 0);
-	SetRates(0, 0, 5);
-	TestEqual(TEXT("only AT guns when only they have a rate"), Picks(200)[2], 200);
-
-	// Back to the wave 1 rates and let the first wave come in.
-	SetRates(1, 0, 0);
+	// His spawner buys enemies from a force budget per wave. Up to wave 10 only armored cars.
 	int32 Enemies = 0;
 	for (int32 Step = 0; Step < 150; ++Step)
 	{
 		Test.Tick(0.1f);
 	}
-	const int32 Expected = ReadInt(TEXT("MaxSpawnedEnemyValue"));
+	const double Budget = ReadFloat(TEXT("TotalWaveForce"));
+	const double Left = ReadFloat(TEXT("RemainingWaveForce"));
 	int32 Cars = 0;
 	for (TActorIterator<ATankEnemy> It(Test.World); It; ++It)
 	{
@@ -717,10 +676,24 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		TestFalse(FString::Printf(TEXT("%s came in out of the player's view"), *It->GetName()), Director->PlayerCanSee(It->GetActorLocation()));
 	}
 	TestTrue(TEXT("the first wave arrived"), Enemies > 0);
-	TestEqual(TEXT("only cars have a rate in wave 1, and they come as cars"), Cars, Enemies);
+	TestEqual(TEXT("wave 1 is all armored cars"), Cars, Enemies);
 	TestTrue(TEXT("the spawner runs the waves"), Director->HasExternalWaves());
 	TestEqual(TEXT("director shows the spawner's wave"), Director->GetWave(), ReadInt(TEXT("WaveCount")));
-	TestTrue(FString::Printf(TEXT("no more than the wave size (%d of %d)"), Enemies, Expected), Enemies <= Expected);
+	TestTrue(FString::Printf(TEXT("the wave spends its force budget and never more (%.1f of %.1f left)"), Left, Budget), Budget > 0.0 && Left >= 0.0 && Left < Budget);
+
+	// Our tank dies: his spawner hears it through PlayerDeath, stops and clears the field.
+	TestTrue(TEXT("player is alive for the spawner"), ReadBool(TEXT("PlayerAlive")));
+	Player->GetHealth()->DamageMultipliers.Reset();
+	UGameplayStatics::ApplyDamage(Player, 100000.0f, nullptr, nullptr, UDamageType::StaticClass());
+	TestTrue(TEXT("player tank destroyed"), Player->GetHealth()->IsDead());
+	Test.Tick(0.2f);
+	TestFalse(TEXT("spawner knows the player died"), ReadBool(TEXT("PlayerAlive")));
+	int32 StillThere = 0;
+	for (TActorIterator<ATankEnemy> It(Test.World); It; ++It)
+	{
+		StillThere += It->IsWrecked() ? 0 : 1;
+	}
+	TestEqual(TEXT("enemies are cleared after the player died"), StillThere, 0);
 	return true;
 }
 

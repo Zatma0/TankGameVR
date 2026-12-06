@@ -72,6 +72,10 @@ protected:
 	UFUNCTION()
 	void HandleActorDestroyed(AActor* Actor);
 
+	/** Our tank is gone: the level's spawner gets its PlayerDeath event. */
+	UFUNCTION()
+	void HandlePlayerDied(UTankHealthComponent* HealthComponent, AActor* Killer);
+
 private:
 	struct FSwap
 	{
@@ -83,6 +87,8 @@ private:
 	void WatchForPlaceholders();
 	void Replace(AActor* Placeholder);
 	void ReadSpawnerWave();
+	AActor* FindSpawner();
+	void BindPlayer();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UClass> PlaceholderClass;
@@ -97,6 +103,7 @@ private:
 	TSet<TWeakObjectPtr<const UPrimitiveComponent>> BlockedMeshes;
 	TArray<TWeakObjectPtr<AActor>> Pending;
 	TWeakObjectPtr<AActor> Spawner;
+	TWeakObjectPtr<UTankHealthComponent> PlayerHealth;
 	FDelegateHandle SpawnHandle;
 	FName PlaceholderTypeProperty = TEXT("SpawnedEnemyType");
 	FName PlaceholderDiedEvent = TEXT("OnEnemyDied");
