@@ -5,6 +5,8 @@ Binaries/*
 Binaries/Win64/*
 !Binaries/Win64/UnrealEditor-TankGameVR.dll
 !Binaries/Win64/UnrealEditor.modules
+!Binaries/Win64/TankGameVREditor.target
+# 8. satir sonradan kaldirilabilir 
 DerivedDataCache/
 Intermediate/
 Saved/
