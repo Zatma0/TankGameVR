@@ -17,6 +17,7 @@ class UTankHealthComponent;
  * - A Blueprint spawner with its own placeholder enemies (Ugurkan's BP_EnemySpawner / BP_EnemyBase): every placeholder
  *   is swapped for the real enemy of that type. From its first enemy on that spawner decides when and what, and the
  *   director only tracks them. Until then (or if it never manages to spawn anything) the director runs its own waves.
+ *   Its wave is over when every enemy of it is destroyed, and after a game over it starts again from the first wave.
  * Whatever the level already has is left alone. Tank.LevelSetup 0 switches all of it off.
  */
 UCLASS()
@@ -72,7 +73,7 @@ protected:
 	UFUNCTION()
 	void HandleActorDestroyed(AActor* Actor);
 
-	/** Our tank is gone: the level's spawner gets its PlayerDeath event. */
+	/** Our tank is gone: the level's spawner stops. A fresh one starts together with the director's restart. */
 	UFUNCTION()
 	void HandlePlayerDied(UTankHealthComponent* HealthComponent, AActor* Killer);
 
@@ -87,6 +88,12 @@ private:
 	void WatchForPlaceholders();
 	void Replace(AActor* Placeholder);
 	void ReadSpawnerWave();
+	void TakeOver(AActor* Placeholder);
+	bool CanPace(const AActor* LevelSpawner) const;
+	void PaceSpawner();
+	void RememberSpawnerSettings();
+	void StopSpawner();
+	void BringBackSpawner();
 	AActor* FindSpawner();
 	void BindPlayer();
 
@@ -111,4 +118,13 @@ private:
 	int32 Replaced = 0;
 	int32 Blockers = 0;
 	bool bSetUp = false;
+
+	// The level's spawner: where it stood, what was changed on it in the level, and its wave as we last saw it.
+	FTransform SpawnerStart;
+	TMap<FName, FString> SpawnerSettings;
+	double FirstWaveForce = 0.0;
+	int32 FirstWave = 0;
+	int32 LastWave = -1;
+	bool bWaveRunning = false;
+	bool bSpawnerStopped = false;
 };

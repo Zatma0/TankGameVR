@@ -245,8 +245,12 @@ the stand-in is removed. If his spawner removes its enemy, ours goes too (his `W
 - How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
   `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. Waves 1-10
   are armored cars only, tanks join from wave 11, AT guns after wave 20.
-- When our tank is destroyed his spawner gets its `PlayerDeath` event (from `UTankLevelSetupSubsystem`): it sets
-  `PlayerAlive` to false, stops the waves and clears the enemies. The player's own state is on the tank:
+- His wave ends when all its enemies have come and are destroyed (`PaceSpawner`). Left alone, every enemy that goes
+  ends a wave, also the ones `WaveOver` clears, so one kill skipped several waves. His time limit is paused for the
+  same reason. The budget grows by `SpawnerWaveGrowth` (one armored car) per wave and at most `MaxSpawnerEnemies` (4)
+  are out at once; both are on the director.
+- When our tank is destroyed his spawner is removed and a fresh one (same place, same settings) starts with the
+  director's restart, back at wave 1. His `PlayerDeath` event is not used, it quits the game. The player's own state is on the tank:
   `BP_PlayerTank` > `Health` (`IsDead`, `OnDied`), no separate bool needed.
 - His own wave HUD is `WBP_TankGameHUD`. `UTankWaveHudWidget` (wave, `NEXT WAVE m:ss`, enemies by type) is still
   there for a WBP that wants it: `ShowWaveHud`, or bind texts to `GetWaveText` / `GetTimerText` / `GetEnemiesText`.
