@@ -162,7 +162,11 @@ void ATankShellProjectile::HandleHit(UPrimitiveComponent* HitComponent, AActor* 
 	const bool bVehicle = OtherActor && OtherActor->FindComponentByClass<UTankHealthComponent>();
 	USoundBase* Sound = (bVehicle || GroundImpactSound.IsNull()) ? ImpactSound.LoadSynchronous() : GroundImpactSound.LoadSynchronous();
 	UTankAudioSubsystem::PlayAt(this, Sound, Hit.ImpactPoint, 0.85f, ImpactSoundPitch * FMath::FRandRange(0.95f, 1.05f), ImpactReach);
-	const ETankBlastKind Blast = SplashRadius > 0.0f ? ETankBlastKind::HighExplosive : (bVehicle ? ETankBlastKind::Sparks : ETankBlastKind::Dirt);
+	// Autocannon rounds have a small flash.
+	const bool bSmallRound = ImpactFlashSize < 180.0f;
+	const ETankBlastKind Blast = SplashRadius > 0.0f ? ETankBlastKind::HighExplosive
+		: bSmallRound ? ETankBlastKind::SmallHit
+		: bVehicle ? ETankBlastKind::Sparks : ETankBlastKind::Dirt;
 	ATankBlast::Spawn(this, Blast, Hit.ImpactPoint, Hit.ImpactNormal);
 	OnImpact.Broadcast(OtherActor, Hit.ImpactPoint);
 

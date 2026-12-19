@@ -416,7 +416,7 @@ the tank stays level on hills, for anyone who gets queasy) and **Volume** (a qua
 
 `ATankBlast::Spawn(Kind, Location, Direction)`: sparks for AP on steel, dirt for AP into the ground, a burst for HE, a
 big one with flying pieces when a vehicle blows up, and smoke off our own muzzle. Basic shapes with the `MI_Blast_*`
-materials (`Tools/TankSetup/09_blast_materials.py`), at most 17 parts each, gone after 1 to 4 seconds. Only looks, no damage.
+materials (`Tools/TankSetup/09_blast_materials.py`), at most 17 parts each and 70 at once (the oldest make room), small ones for autocannon rounds, gone after 1 to 4 seconds. Only looks, no damage.
 
 ## Replacing placeholders with final art
 

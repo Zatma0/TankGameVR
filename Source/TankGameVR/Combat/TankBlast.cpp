@@ -14,6 +14,9 @@ namespace
 		return TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(FString::Printf(TEXT("/Game/TankGame/Materials/%s.%s"), Name, Name)));
 	}
 
+	// Oldest first.
+	TArray<TWeakObjectPtr<ATankBlast>> GBlasts;
+
 	const FLinearColor DustColor(0.15f, 0.11f, 0.07f);
 	const FLinearColor DarkSmoke(0.030f, 0.028f, 0.026f);
 	const FLinearColor GunSmoke(0.32f, 0.31f, 0.29f);
@@ -56,8 +59,38 @@ ATankBlast* ATankBlast::Spawn(const UObject* WorldContext, ETankBlastKind BlastK
 	if (Blast)
 	{
 		Blast->Build(BlastKind, Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector));
+		Blast->MakeRoom();
 	}
 	return Blast;
+}
+
+void ATankBlast::MakeRoom()
+{
+	int32 Parts = GetPartCount();
+	TArray<ATankBlast*> TooMany;
+	for (int32 Index = GBlasts.Num() - 1; Index >= 0; --Index)
+	{
+		ATankBlast* Other = GBlasts[Index].Get();
+		if (Other && Other->GetWorld() == GetWorld())
+		{
+			Parts += Other->GetPartCount();
+			if (Parts > MaxPartsAtOnce)
+			{
+				TooMany.Add(Other);
+			}
+		}
+	}
+	GBlasts.Add(this);
+	for (ATankBlast* Other : TooMany)
+	{
+		Other->Destroy();
+	}
+}
+
+void ATankBlast::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GBlasts.RemoveAll([this](const TWeakObjectPtr<ATankBlast>& Blast) { return !Blast.IsValid() || Blast.Get() == this; });
+	Super::EndPlay(EndPlayReason);
 }
 
 UStaticMeshComponent* ATankBlast::AddMesh(UStaticMesh* Mesh)
@@ -137,6 +170,10 @@ void ATankBlast::Build(ETankBlastKind BlastKind, const FVector& Direction)
 	case ETankBlastKind::Sparks:
 		AddPieces(9, SparkMaterial.LoadSynchronous(), 5.0f, 1500.0f, 0.5f, Direction, 55.0f, true);
 		AddPuffs(2, Smoke, GunSmoke, 0.7f, 80.0f, 120.0f, 1.0f, Up);
+		break;
+	case ETankBlastKind::SmallHit:
+		AddPieces(3, SparkMaterial.LoadSynchronous(), 3.0f, 900.0f, 0.3f, Direction, 50.0f, true);
+		AddPuffs(1, Smoke, GunSmoke, 0.5f, 35.0f, 80.0f, 0.6f, Direction);
 		break;
 	case ETankBlastKind::Dirt:
 		AddPieces(7, StoneMaterial.LoadSynchronous(), 16.0f, 900.0f, 1.6f, Up, 40.0f, false);

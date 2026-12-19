@@ -220,6 +220,22 @@ bool FTankBlastTest::RunTest(const FString& Parameters)
 		++Left;
 	}
 	TestEqual(TEXT("nothing left behind"), Left, 0);
+
+	// A burst into a pile-up: the newest always shows, the total stays bounded.
+	const ATankBlast* Small = ATankBlast::Spawn(Gun.Test.World, ETankBlastKind::SmallHit, FVector(2000, 0, 200), FVector::UpVector);
+	TestTrue(TEXT("autocannon hits are small"), Small && Small->GetPartCount() <= 5);
+	ATankBlast* Newest = nullptr;
+	for (int32 Index = 0; Index < 20; ++Index)
+	{
+		Newest = ATankBlast::Spawn(Gun.Test.World, ETankBlastKind::Vehicle, FVector(2000, Index * 100, 200), FVector::UpVector);
+	}
+	int32 Parts = 0;
+	for (TActorIterator<ATankBlast> It(Gun.Test.World); It; ++It)
+	{
+		Parts += It->GetPartCount();
+	}
+	TestTrue(FString::Printf(TEXT("bounded when a lot blows up at once (%d parts)"), Parts), Parts > 0 && Parts <= ATankBlast::MaxPartsAtOnce);
+	TestTrue(TEXT("the newest is still there"), IsValid(Newest));
 	return true;
 }
 

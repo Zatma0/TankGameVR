@@ -15,6 +15,8 @@ enum class ETankBlastKind : uint8
 {
 	/** AP on steel: a spray of glowing splinters and a little smoke. */
 	Sparks,
+	/** An autocannon round: a few sparks and a wisp, because they come in bursts. */
+	SmallHit,
 	/** A round into the ground: clods of earth and dust. */
 	Dirt,
 	/** HE burst: fire, clods and a dark smoke column. */
@@ -47,7 +49,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Blast")
 	int32 GetPartCount() const { return Puffs.Num() + Pieces.Num(); }
 
+	/** Never more parts than this at once: the oldest blasts make room for the new one. */
+	static constexpr int32 MaxPartsAtOnce = 70;
+
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	struct FPuff
@@ -74,6 +80,7 @@ private:
 	};
 
 	void Build(ETankBlastKind BlastKind, const FVector& Direction);
+	void MakeRoom();
 	UStaticMeshComponent* AddMesh(UStaticMesh* Mesh);
 	void AddPuffs(int32 Count, UMaterialInterface* Material, const FLinearColor& Color, float Opacity, float Radius, float Speed, float Life, const FVector& Direction);
 	void AddPieces(int32 Count, UMaterialInterface* Material, float Size, float Speed, float Life, const FVector& Direction, float Cone, bool bStreak);
