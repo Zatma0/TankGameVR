@@ -5,6 +5,7 @@
 
 #include "Tests/TankTestUtils.h"
 #include "Cockpit/CockpitCigaretteComponent.h"
+#include "Combat/TankBlast.h"
 #include "Combat/TankHealthComponent.h"
 #include "Tank/TankVehicle.h"
 #include "Targeting/TankTargetingComponent.h"
@@ -145,6 +146,80 @@ bool FTankLoadAndFireTest::RunTest(const FString& Parameters)
 	Gun.Test.Tick(Gun.Round->RefillDelay);
 	TestTrue(TEXT("rack slot refilled"), Gun.Round->IsAvailable() && Gun.Round->IsAtHome());
 	TestTrue(TEXT("refilled round is back in its slot"), Gun.Round->GetRelativeTransform().Equals(Gun.Round->GetHomeRelativeTransform(), 0.1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankHoistTest, "Tank.Weapons.NewRoundsComeUpTheHoist", TankTestFlags)
+bool FTankHoistTest::RunTest(const FString& Parameters)
+{
+	FGunTest Gun;
+	UTankShellComponent* Round = Gun.Tank->GetShells()[0];
+	const FVector Slot = Round->GetHomeRelativeTransform().GetLocation();
+	Round->Consume();
+	Gun.Test.Tick(Round->RefillDelay - Round->HoistTime - 0.2f);
+	TestTrue(TEXT("nothing to see yet"), !Round->IsOnHoist() && !Round->IsVisible());
+
+	Gun.Test.Tick(0.3f);
+	TestTrue(TEXT("new round shows up on the hoist"), Round->IsOnHoist() && Round->IsVisible());
+	const FVector Start = Round->GetRelativeLocation();
+	TestTrue(FString::Printf(TEXT("down at the floor, next to the rack (%s)"), *Start.ToString()), Start.Z < 20.0 && FMath::Abs(Start.Y - Slot.Y) > 12.0);
+	TestFalse(TEXT("cannot be used yet"), Round->IsAvailable());
+	double Highest = Start.Z;
+	bool bOnlyUp = true;
+	for (int32 Step = 0; Step < 10 && Round->IsOnHoist(); ++Step)
+	{
+		Gun.Test.Tick(0.1f);
+		bOnlyUp &= Round->GetRelativeLocation().Z >= Highest - 0.1;
+		Highest = Round->GetRelativeLocation().Z;
+	}
+	TestTrue(TEXT("travels up"), bOnlyUp && Highest > Start.Z + 40.0);
+	Gun.Test.Tick(1.0f);
+	TestTrue(TEXT("ready in its slot"), Round->IsAtHome() && !Round->IsOnHoist() && Round->GetRelativeLocation().Equals(Slot, 0.1));
+
+	Gun.Grab(Round);
+	TestTrue(TEXT("and can be taken"), Round->IsHeld());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankBlastTest, "Tank.Weapons.BlastsMatchTheHitAndCleanUp", TankTestFlags)
+bool FTankBlastTest::RunTest(const FString& Parameters)
+{
+	FGunTest Gun;
+	auto Count = [&Gun](ETankBlastKind Kind)
+	{
+		int32 Found = 0;
+		for (TActorIterator<ATankBlast> It(Gun.Test.World); It; ++It)
+		{
+			Found += It->GetKind() == Kind ? 1 : 0;
+		}
+		return Found;
+	};
+	auto Shoot = [&Gun](ETankRoundType Type)
+	{
+		Gun.Breech->AutoLoadType(Type);
+		Gun.Test.Tick(Gun.Breech->AutoLoadTime + Gun.Breech->CloseTime + 0.2f);
+		return Gun.Tank->Fire();
+	};
+	Gun.Test.SpawnStaticBlock(FVector(3000, 0, 200), FVector(2, 20, 10));
+	TestTrue(TEXT("AP fired"), Shoot(ETankRoundType::AP));
+	TestEqual(TEXT("smoke at the muzzle"), Count(ETankBlastKind::Muzzle), 1);
+	Gun.Test.Tick(0.4f);
+	TestEqual(TEXT("AP into a wall: dirt and stones"), Count(ETankBlastKind::Dirt), 1);
+	Gun.Test.Tick(1.5f);
+	TestTrue(TEXT("HE fired"), Shoot(ETankRoundType::HE));
+	Gun.Test.Tick(0.5f);
+	TestEqual(TEXT("HE: a burst"), Count(ETankBlastKind::HighExplosive), 1);
+	for (TActorIterator<ATankBlast> It(Gun.Test.World); It; ++It)
+	{
+		TestTrue(TEXT("few enough parts for VR"), It->GetPartCount() <= 20);
+	}
+	Gun.Test.Tick(5.0f);
+	int32 Left = 0;
+	for (TActorIterator<ATankBlast> It(Gun.Test.World); It; ++It)
+	{
+		++Left;
+	}
+	TestEqual(TEXT("nothing left behind"), Left, 0);
 	return true;
 }
 

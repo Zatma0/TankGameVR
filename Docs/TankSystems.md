@@ -32,6 +32,7 @@ UE 5.8.3, built on the VR Template (`BP_XRPawn` and its grab system are used as 
 |---|---|---|---|
 | Drive: right/left = curve, forward/back = throttle/reverse | grip the **left (blue) stick** | left thumbstick | W A S D |
 | Aim: flick right/left = next target on that side (free aim with Aim Assist off) | grip the **right (orange) stick** | right thumbstick | arrow keys |
+| Pick a target by eye | look at an enemy for a moment (Aim Assist and Look to Lock on) | same, with the camera | same |
 | Aim Assist On/Off | VR menu (B / Menu) → **Aim Assist** | left stick click | T |
 | Cockpit ↔ overview camera | X (Quest/PICO left), B (Index left) | gamepad Y | C |
 | Load the gun | grip a **round** in the rack (left of the seat), push it nose-first into the **breech**. Top two = AP (black tip), bottom two = HE (olive, yellow band) | X = AP, D-pad left = HE (auto) | R = AP, H = HE (auto) |
@@ -90,6 +91,10 @@ The project uses the engine's **Cable Component** plugin (enabled in the `.uproj
 - Nothing lockable (e.g. enemies farther than 60 m): the right stick turns the turret by hand, just like with Aim
   Assist off. While you aim by hand nothing gets locked; once the stick has been still for
   `AutoAcquireAfterManualDelay` the nearest eligible target is locked.
+- **Look to Lock:** look at an enemy (within `LookAngle` 12 degrees of the middle of the view) for `LookDwellTime`
+  (0.35 s) and the lock moves onto it; a new lock also starts with the enemy nearest to where you look. Only enemies
+  that can be locked anyway count, so looking down at the rack or the sticks changes nothing. The stick still works:
+  after a flick the eyes wait until the head has turned `LookResumeAngle` (8 degrees). Off in the overview camera.
 - No jitter: switches happen on the push edge, need the stick to return first, and repeat slowly when held
   (`TargetSwitchRepeatDelay`/`Interval`, `TargetSwitchCooldown`).
 - Destroyed or disabled targets are dropped at once; targets that leave view are dropped after
@@ -112,7 +117,9 @@ wedge closes by itself and the loader calls **"UP"**; the gunner fires; the gun 
 out the case stub (modern rounds have a combustible case, only the stub is left).
 
 - `UTankShellComponent` (`ShellA/B/C`, rack left of the seat): a grabbable round. Pivot in the middle, +X = nose
-  (`NoseOffset`). Released anywhere, it slides back to its slot. After firing, the slot refills after `RefillDelay`.
+  (`NoseOffset`). Released anywhere, it slides back to its slot. After firing, the slot refills after `RefillDelay`: for
+  the last `HoistTime` (1.6 s) the new round is seen coming up from the `AmmoHoistHousing` on the floor, behind the other
+  rounds, and sliding into its slot. It can be taken once it sits there.
 - `UTankBreechComponent` (`Breech`): placed at the breech mouth, +X into the gun.
   - A held round is caught when its front half (nose to middle) comes within `CaptureRadius` (22 cm) of the mouth,
     from behind, and it is within `CaptureAngle` (55 deg) of the bore. It is then lined up by itself and can only
@@ -398,10 +405,18 @@ To change a sound: re-import over the `SW_*` asset, or set the sound slots on th
 loops on `Sounds` of the tank and the enemies). To rebuild them all: `Tools/Sound/fetch.py`, `build.py`, then
 `import_sounds.py` in the editor. Sources and authors: `Docs/SoundCredits.md`.
 
-## Aim Assist setting
+## Settings
 
-An `AimAssistToggle` button in the VR menu (`WBP_Menu`), styled like the other buttons. `UTankSettingsSubsystem`
-saves it (slot `TankPlayerSettings`) and the targeting reacts immediately.
+Buttons in the VR menu (`WBP_Menu`), styled like the other ones: **Aim Assist**, **Look to Lock**, **Hull Lean** (off =
+the tank stays level on hills, for anyone who gets queasy) and **Volume** (a quarter less per click, then back to 100%).
+`UTankSettingsSubsystem` saves them (slot `TankPlayerSettings`) and they work immediately. For a new one: derive from
+`UTankMenuButtonWidget`, add it with `Tools/TankSetup/08_settings_and_hoist.py`.
+
+## Blast effects
+
+`ATankBlast::Spawn(Kind, Location, Direction)`: sparks for AP on steel, dirt for AP into the ground, a burst for HE, a
+big one with flying pieces when a vehicle blows up, and smoke off our own muzzle. Basic shapes with the `MI_Blast_*`
+materials (`Tools/TankSetup/09_blast_materials.py`), at most 17 parts each, gone after 1 to 4 seconds. Only looks, no damage.
 
 ## Replacing placeholders with final art
 
@@ -463,7 +478,7 @@ building), aiming from a slope, target selection and cycling, the crosshair proj
 the Aim Assist setting, grabbing the cockpit sticks, boarding, input mappings, the overview camera, loading by hand
 (alignment, ramming, pulling out, letting go), auto load, firing and refill, damage and death, the real enemy
 Blueprint killed by two shots, and the cigarette. `Tank.Combat.*` covers reading Ugurkan's table, armour and AP/HE,
-the HE blast and no friendly fire, burning ground from HE (hurts enemies and us, burns out), each enemy type's behaviour (tank closes in and fires, car circles and bursts, AT
+the HE blast and no friendly fire, the blast effects, the ammo hoist, look to lock, the saved settings, burning ground from HE (hurts enemies and us, burns out), each enemy type's behaviour (tank closes in and fires, car circles and bursts, AT
 gun lays then fires and smoke breaks it), fires and the extinguisher (the spraying hand does not fire the gun), the
 smoke switch, waves / game over / restart, the hull repairing itself, the level setup (director, blockers,
 placeholder enemies of another spawner becoming real ones), the vision cone with spawning out of sight, and waves

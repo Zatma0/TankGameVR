@@ -4,10 +4,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/TankTestUtils.h"
+#include "Audio/TankAudio.h"
 #include "Cockpit/CockpitJoystickComponent.h"
 #include "Settings/TankSettingsSubsystem.h"
 #include "Tank/TankVehicle.h"
 #include "Tank/TankMovementComponent.h"
+#include "Tank/TankVisionConeComponent.h"
 #include "Targeting/TankTargetingComponent.h"
 #include "Targeting/TargetRegistrySubsystem.h"
 #include "Targeting/TargetSelectionMath.h"
@@ -314,6 +316,89 @@ bool FTankAimAssistToggleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("setting persisted (on)"), Settings->IsAimAssistEnabled());
 	Scene.Test.Tick(0.5f);
 	TestNotNull(TEXT("turning assist back on locks again"), Scene.Targeting->GetCurrentTarget());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankLookAimTest, "Tank.Targeting.LookToLock", TankTestFlags)
+bool FTankLookAimTest::RunTest(const FString& Parameters)
+{
+	FTargetScene Scene({ -50, 0, 40, 120 });
+	UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(Scene.Test.World);
+	Settings->SetLookAimEnabled(true);
+	UTankVisionConeComponent* Vision = Scene.Tank->GetVisionCone();
+	const FVector Eye(0, 0, 200);
+	auto LookAt = [&](float Yaw, float Pitch = 0.0f) { Vision->SetViewOverride(true, Eye, FRotator(Pitch, Yaw, 0.0f).Vector()); };
+
+	TestFalse(TEXT("nobody in the cockpit: the eyes do nothing"), Scene.Targeting->IsLookAimActive());
+	LookAt(40.0f);
+	Scene.Test.Tick(1.0f);
+	TestTrue(TEXT("active once someone looks out"), Scene.Targeting->IsLookAimActive());
+	TestEqual(TEXT("locks what the player looks at, not what is in front of the hull"), Scene.CurrentBearing(), 40);
+
+	// A quick glance changes nothing, a steady look does.
+	LookAt(-50.0f);
+	Scene.Test.Tick(0.15f);
+	LookAt(40.0f);
+	Scene.Test.Tick(0.5f);
+	TestEqual(TEXT("a glance does not move the lock"), Scene.CurrentBearing(), 40);
+	LookAt(-46.0f);
+	Scene.Test.Tick(0.7f);
+	TestEqual(TEXT("a steady look does, even a few degrees off"), Scene.CurrentBearing(), -50);
+
+	// Down at the rack or the sticks: the lock stays.
+	LookAt(0.0f, -50.0f);
+	Scene.Test.Tick(1.0f);
+	TestEqual(TEXT("looking down at the controls keeps the lock"), Scene.CurrentBearing(), -50);
+	LookAt(80.0f);
+	Scene.Test.Tick(1.0f);
+	TestEqual(TEXT("looking at nothing keeps the lock"), Scene.CurrentBearing(), -50);
+
+	// The stick still works and is not overruled until the head moves.
+	LookAt(0.0f);
+	Scene.Test.Tick(0.7f);
+	TestEqual(TEXT("straight ahead"), Scene.CurrentBearing(), 0);
+	Scene.Push(1.0f);
+	Scene.Test.Tick(1.5f);
+	TestEqual(TEXT("stick picks the next one and keeps it while the head is still"), Scene.CurrentBearing(), 40);
+	LookAt(-30.0f);
+	Scene.Test.Tick(0.1f);
+	LookAt(0.0f);
+	Scene.Test.Tick(0.7f);
+	TestEqual(TEXT("after looking around the eyes lead again"), Scene.CurrentBearing(), 0);
+
+	// The locked one dies: the next lock is the one nearest to the view.
+	LookAt(27.0f);
+	Scene.TargetsByBearing[0]->Destroy();
+	Scene.Test.Tick(0.2f);
+	TestEqual(TEXT("re-locks where the player looks"), Scene.CurrentBearing(), 40);
+
+	Settings->SetLookAimEnabled(false);
+	LookAt(120.0f);
+	Scene.Test.Tick(1.0f);
+	TestFalse(TEXT("switched off in the menu"), Scene.Targeting->IsLookAimActive());
+	TestEqual(TEXT("then the lock ignores the eyes"), Scene.CurrentBearing(), 40);
+	Settings->LoadSettings();
+	TestFalse(TEXT("setting persisted"), Settings->IsLookAimEnabled());
+	Settings->SetLookAimEnabled(true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankSettingsTest, "Tank.Settings.VolumeAndHullLean", TankTestFlags)
+bool FTankSettingsTest::RunTest(const FString& Parameters)
+{
+	FTargetScene Scene({});
+	UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(Scene.Test.World);
+	const UTankAudioSubsystem* Audio = UTankAudioSubsystem::Get(Scene.Test.World);
+	Settings->SetMasterVolume(0.25f);
+	Settings->SetHullLeanEnabled(false);
+	TestEqual(TEXT("volume reaches the sounds"), Audio->Volume, 0.25f);
+	TestFalse(TEXT("hull stays level"), Scene.Tank->GetTankMovement()->bTiltWithGround);
+	Settings->LoadSettings();
+	TestEqual(TEXT("volume persisted"), Settings->GetMasterVolume(), 0.25f);
+	TestFalse(TEXT("lean persisted"), Settings->IsHullLeanEnabled());
+	Settings->SetHullLeanEnabled(true);
+	TestTrue(TEXT("and back on"), Scene.Tank->GetTankMovement()->bTiltWithGround);
+	Settings->SetMasterVolume(1.0f);
 	return true;
 }
 

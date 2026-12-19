@@ -22,6 +22,7 @@
 #include "Targeting/TargetableComponent.h"
 #include "Testing/TankTestWaveSpawner.h"
 #include "UI/AimAssistToggleWidget.h"
+#include "UI/TankSettingButtons.h"
 #include "UI/TankStatusHudWidget.h"
 #include "UI/CockpitDisplayWidget.h"
 #include "Blueprint/UserWidget.h"
@@ -731,6 +732,33 @@ bool FTankContentMenuTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("label shows Off"), Toggle->GetLabel().ToString(), FString(TEXT("Aim Assist: Off")));
 	Toggle->Toggle();
 	TestTrue(TEXT("and back on"), Settings->IsAimAssistEnabled());
+
+	// The other settings sit next to it, styled the same.
+	TMap<UClass*, UTankMenuButtonWidget*> Buttons;
+	Menu->WidgetTree->ForEachWidget([&Buttons](UWidget* Widget)
+	{
+		if (UTankMenuButtonWidget* Button = Cast<UTankMenuButtonWidget>(Widget))
+		{
+			Buttons.Add(Button->GetClass(), Button);
+		}
+	});
+	Settings->SetLookAimEnabled(true);
+	Settings->SetHullLeanEnabled(true);
+	Settings->SetMasterVolume(1.0f);
+	const TPair<UClass*, const TCHAR*> Expected[] = {
+		{ ULookAimToggleWidget::StaticClass(), TEXT("Look to Lock: Off") },
+		{ UHullLeanToggleWidget::StaticClass(), TEXT("Hull Lean: Off") },
+		{ UVolumeButtonWidget::StaticClass(), TEXT("Volume: 75%") } };
+	for (const TPair<UClass*, const TCHAR*>& Entry : Expected)
+	{
+		UTankMenuButtonWidget* const* Button = Buttons.Find(Entry.Key);
+		if (TestTrue(FString::Printf(TEXT("menu has %s"), *Entry.Key->GetName()), Button != nullptr))
+		{
+			TestTrue(TEXT("looks like the other buttons"), (*Button)->bUseCustomStyle);
+			(*Button)->Toggle();
+			TestEqual(TEXT("one click"), (*Button)->GetLabel().ToString(), FString(Entry.Value));
+		}
+	}
 	UGameplayStatics::DeleteGameInSlot(ContentTestSlot, 0);
 	return true;
 }
