@@ -243,12 +243,12 @@ the stand-in is removed. If his spawner removes its enemy, ours goes too (his `W
   `WaveCount`. A spawner can also report itself with `SetExternalWave(Number, SecondsToNextWave)`; then the display
   shows the time to the next wave too.
 - How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
-  `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. Waves 1-10
-  are armored cars only, tanks join from wave 11, AT guns after wave 20.
+  `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. The budget is
+  his own sum in `TotalForceCalculation` (`ForceBase`, `LinearModifier`, `ForceCurve`, `ForceCurveExponent`); ours
+  does not change it. Which types can come is set by the phase in `E_WaveGameplayState`.
 - His wave ends when all its enemies have come and are destroyed (`PaceSpawner`). Left alone, every enemy that goes
   ends a wave, also the ones `WaveOver` clears, so one kill skipped several waves. His time limit is paused for the
-  same reason. The budget grows by `SpawnerWaveGrowth` (one armored car) per wave and at most `MaxSpawnerEnemies` (4)
-  are out at once; both are on the director.
+  same reason. At most `MaxSpawnerEnemies` (4, on the director) are out at once.
 - When our tank is destroyed his spawner is removed and a fresh one (same place, same settings) starts with the
   director's restart, back at wave 1. His `PlayerDeath` event is not used, it quits the game. The player's own state is on the tank:
   `BP_PlayerTank` > `Health` (`IsDead`, `OnDied`), no separate bool needed.

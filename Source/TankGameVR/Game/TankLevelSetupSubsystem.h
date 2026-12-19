@@ -119,12 +119,9 @@ private:
 	int32 Blockers = 0;
 	bool bSetUp = false;
 
-	// The level's spawner: where it stood, what was changed on it in the level, and its wave as we last saw it.
+	// The level's spawner: where it stood, what was changed on it in the level, and whether its wave was running when we last looked.
 	FTransform SpawnerStart;
 	TMap<FName, FString> SpawnerSettings;
-	double FirstWaveForce = 0.0;
-	int32 FirstWave = 0;
-	int32 LastWave = -1;
 	bool bWaveRunning = false;
 	bool bSpawnerStopped = false;
 };

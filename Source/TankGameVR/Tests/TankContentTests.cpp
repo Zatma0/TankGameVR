@@ -709,13 +709,41 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		const FNumericProperty* Property = FindFProperty<FNumericProperty>(Spawner->GetClass(), Name);
 		return Property ? Property->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Spawner)) : -1.0;
 	};
+	auto ReadBool = [&Spawner](const TCHAR* Name)
+	{
+		const FBoolProperty* Property = FindFProperty<FBoolProperty>(Spawner->GetClass(), Name);
+		return Property && Property->GetPropertyValue_InContainer(Spawner);
+	};
 
-	// His spawner buys enemies from a force budget per wave. Up to wave 10 only armored cars.
+	// His own budget sum (TotalForceCalculation), clamped as he does. -1 when he has renamed a part of it.
+	auto ExpectedBudget = [&ReadFloat](int32 Wave)
+	{
+		const double Base = ReadFloat(TEXT("ForceBase"));
+		const double Linear = ReadFloat(TEXT("LinearModifier"));
+		const double Curve = ReadFloat(TEXT("ForceCurve"));
+		const double Exponent = ReadFloat(TEXT("ForceCurveExponent"));
+		if (Base < 0.0 || Linear < 0.0 || Curve < 0.0 || Exponent < 0.0)
+		{
+			return -1.0;
+		}
+		const double X = FMath::Max(Wave - 1, 0);
+		return FMath::Clamp(Base + Linear * X + Curve * FMath::Pow(X, Exponent), 10.0, 200.0);
+	};
+	const double CarCost = 5.0;
+
+	// His spawner buys enemies from a force budget per wave. The first waves are armored cars only.
 	int32 Enemies = 0;
 	for (int32 Step = 0; Step < 150; ++Step)
 	{
 		Test.Tick(0.1f);
 	}
+	// The rest of the first wave still on its way.
+	const int32 FirstWaveCars = FMath::FloorToInt(ReadFloat(TEXT("TotalWaveForce")) / CarCost);
+	for (int32 Step = 0; Step < 200 && !ReadBool(TEXT("SpawnOver")); ++Step)
+	{
+		Test.Tick(0.1f);
+	}
+	Test.Tick(0.3f);
 	const double Budget = ReadFloat(TEXT("TotalWaveForce"));
 	const double Left = ReadFloat(TEXT("RemainingWaveForce"));
 	int32 Cars = 0;
@@ -729,6 +757,7 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("wave 1 is all armored cars"), Cars, Enemies);
 	TestTrue(TEXT("the spawner runs the waves"), Director->HasExternalWaves());
 	TestEqual(TEXT("director shows the spawner's wave"), Director->GetWave(), ReadInt(TEXT("WaveCount")));
+	TestEqual(TEXT("wave 1 budget is his own sum"), Budget, ExpectedBudget(1) < 0.0 ? Budget : ExpectedBudget(1));
 	TestTrue(FString::Printf(TEXT("the wave spends its force budget and never more (%.1f of %.1f left)"), Left, Budget), Budget > 0.0 && Left >= 0.0 && Left < Budget);
 
 	auto Living = [&Test]()
@@ -750,7 +779,7 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	};
 
 	// One kill does not end the wave, and neither does his 30 s time limit.
-	if (!TestEqual(TEXT("wave 1 is two cars"), Living().Num(), 2))
+	if (!TestEqual(TEXT("wave 1 is as many cars as its budget buys"), Living().Num(), FMath::Min(FirstWaveCars, Director->MaxSpawnerEnemies)) || Living().Num() < 2)
 	{
 		return false;
 	}
@@ -760,10 +789,10 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		Test.Tick(0.1f);
 	}
 	TestEqual(TEXT("still wave 1 with one car left"), ReadInt(TEXT("WaveCount")), 1);
-	TestEqual(TEXT("the other car is still there"), Living().Num(), 1);
+	TestEqual(TEXT("the other cars are still there"), Living().Num(), FMath::Min(FirstWaveCars, Director->MaxSpawnerEnemies) - 1);
 	for (int32 Number = 2; Number <= 4; ++Number)
 	{
-		for (int32 Step = 0; Step < 1500 && ReadInt(TEXT("WaveCount")) < Number; ++Step)
+		for (int32 Step = 0; Step < 2500 && ReadInt(TEXT("WaveCount")) < Number; ++Step)
 		{
 			const TArray<ATankEnemy*> Now = Living();
 			TestTrue(TEXT("never more than the limit at once"), Now.Num() <= Director->MaxSpawnerEnemies);
@@ -775,7 +804,13 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 			Test.Tick(0.1f);
 		}
 		TestEqual(TEXT("one wave further, none skipped"), ReadInt(TEXT("WaveCount")), Number);
-		TestEqual(TEXT("one more car's worth of budget"), ReadFloat(TEXT("TotalWaveForce")), Budget * (1.0 + 0.5 * (Number - 1)));
+		// Ours no longer changes his budget: it is what his TotalForceCalculation gives.
+		const double Expected = ExpectedBudget(Number);
+		TestTrue(TEXT("the budget grows each wave"), ReadFloat(TEXT("TotalWaveForce")) > Budget);
+		if (Expected >= 0.0)
+		{
+			TestEqual(TEXT("budget is his own sum"), ReadFloat(TEXT("TotalWaveForce")), Expected, 0.01);
+		}
 		TestEqual(TEXT("field is clear between waves"), Living().Num(), 0);
 		TestTrue(TEXT("display counts down to the next wave"), Director->GetTimeToNextWave() > 0.0f);
 	}

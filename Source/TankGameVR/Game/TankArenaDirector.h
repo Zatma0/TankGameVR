@@ -107,10 +107,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Level spawner", meta = (ClampMin = "1"))
 	int32 MaxSpawnerEnemies = 4;
 
-	/** How much bigger its force budget gets each wave, as a part of the first wave's (0.5 = one more armored car). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Level spawner", meta = (ClampMin = "0.0"))
-	float SpawnerWaveGrowth = 0.5f;
-
 	/** The crew patches the tank up after each cleared wave. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Waves", meta = (ClampMin = "0.0"))
 	float RepairBetweenWaves = 35.0f;

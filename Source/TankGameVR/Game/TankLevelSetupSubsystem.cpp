@@ -31,7 +31,6 @@ namespace
 	const TCHAR* const PlaceholderEnemyPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase");
 	const TCHAR* const SpawnerPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner");
 	const FName SpawnerWaveProperty(TEXT("WaveCount"));
-	const FName SpawnerForceProperty(TEXT("TotalWaveForce"));
 	const FName SpawnerActiveProperty(TEXT("WaveActive"));
 	const FName SpawnerAllSentProperty(TEXT("SpawnOver"));
 	const FName SpawnerTimerProperty(TEXT("TimerHandle"));
@@ -69,12 +68,6 @@ namespace
 	{
 		const FBoolProperty* Property = FindFProperty<FBoolProperty>(Object->GetClass(), PropertyName);
 		return Property && Property->GetPropertyValue_InContainer(Object);
-	}
-
-	double ReadNumber(const UObject* Object, FName PropertyName)
-	{
-		const FNumericProperty* Property = FindFProperty<FNumericProperty>(Object->GetClass(), PropertyName);
-		return Property && Property->IsFloatingPoint() ? Property->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Object)) : 0.0;
 	}
 
 	void WriteNumber(UObject* Object, FName PropertyName, double Value)
@@ -594,7 +587,6 @@ void UTankLevelSetupSubsystem::BringBackSpawner()
 		return;
 	}
 	bSpawnerStopped = false;
-	LastWave = -1;
 	bWaveRunning = false;
 	AActor* Fresh = GetWorld()->SpawnActorDeferred<AActor>(SpawnerClass, SpawnerStart, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Fresh)
@@ -630,21 +622,6 @@ void UTankLevelSetupSubsystem::PaceSpawner()
 		return;
 	}
 	const int32 Number = ReadIndex(LevelSpawner, SpawnerWaveProperty);
-	if (Number != LastWave)
-	{
-		if (LastWave < 0)
-		{
-			FirstWave = Number;
-			FirstWaveForce = ReadNumber(LevelSpawner, SpawnerForceProperty);
-		}
-		else if (FirstWaveForce > 0.0)
-		{
-			// Its own sum multiplies the last budget by the wave number: 10, 20, 60, 240, 1200...
-			WriteNumber(LevelSpawner, SpawnerForceProperty, FirstWaveForce * (1.0 + Director->SpawnerWaveGrowth * (Number - FirstWave)));
-		}
-		LastWave = Number;
-	}
-
 	const bool bActive = ReadBool(LevelSpawner, SpawnerActiveProperty);
 	UUserWidget* Hud = FindHud(LevelSpawner);
 	if (bActive != bWaveRunning)
