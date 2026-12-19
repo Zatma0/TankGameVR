@@ -1,5 +1,5 @@
 #include "Testing/TankEditorUtils.h"
-#include "UI/AimAssistToggleWidget.h"
+#include "UI/TankMenuButtonWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/PanelWidget.h"
@@ -44,7 +44,7 @@ bool UTankEditorUtils::AddWidgetToWidgetBlueprint(UObject* WidgetBlueprint, FNam
 	{
 		ReferenceButton = Cast<UButton>(Panel->GetChildAt(Index));
 	}
-	if (UAimAssistToggleWidget* Toggle = Cast<UAimAssistToggleWidget>(NewWidget); Toggle && ReferenceButton)
+	if (UTankMenuButtonWidget* Toggle = Cast<UTankMenuButtonWidget>(NewWidget); Toggle && ReferenceButton)
 	{
 		Toggle->bUseCustomStyle = true;
 		Toggle->ButtonStyle = ReferenceButton->GetStyle();
@@ -68,6 +68,7 @@ bool UTankEditorUtils::AddWidgetToWidgetBlueprint(UObject* WidgetBlueprint, FNam
 		}
 	}
 
+	Blueprint->OnVariableAdded(NewWidget->GetFName());
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	FKismetEditorUtilities::CompileBlueprint(Blueprint);
 	return true;
