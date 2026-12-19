@@ -37,6 +37,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vision")
 	void GetView(FVector& OutLocation, FVector& OutDirection) const;
 
+	/** Where the player's eyes are and exactly where they look (up/down included). False while nobody looks out of the cockpit. */
+	UFUNCTION(BlueprintPure, Category = "Vision")
+	bool GetGaze(FVector& OutLocation, FVector& OutDirection) const;
+
 	/** Inside the cone: within the angle and the range. Walls are not checked. */
 	UFUNCTION(BlueprintPure, Category = "Vision")
 	bool IsInCone(FVector Point) const;

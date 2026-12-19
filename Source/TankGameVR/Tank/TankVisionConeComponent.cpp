@@ -1,11 +1,12 @@
 #include "Tank/TankVisionConeComponent.h"
 #include "Combat/TankSmokeCloud.h"
+#include "Cockpit/TankSeatComponent.h"
 #include "Tank/TankVehicle.h"
 #include "Camera/PlayerCameraManager.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -59,6 +60,26 @@ void UTankVisionConeComponent::GetView(FVector& OutLocation, FVector& OutDirecti
 		OutDirection = Camera->GetCameraRotation().Vector();
 	}
 	OutDirection = OutDirection.GetSafeNormal2D(UE_SMALL_NUMBER, Owner->GetActorForwardVector().GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector));
+}
+
+bool UTankVisionConeComponent::GetGaze(FVector& OutLocation, FVector& OutDirection) const
+{
+	if (bViewOverride)
+	{
+		OutLocation = OverrideLocation;
+		OutDirection = OverrideDirection.GetSafeNormal();
+		return !OutDirection.IsNearlyZero();
+	}
+	const ATankVehicle* Tank = Cast<ATankVehicle>(GetOwner());
+	const UTankSeatComponent* Seat = Tank ? Tank->FindComponentByClass<UTankSeatComponent>() : nullptr;
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Seat || !Seat->GetRider() || !Camera || Tank->IsOverviewViewActive())
+	{
+		return false;
+	}
+	OutLocation = Camera->GetCameraLocation();
+	OutDirection = Camera->GetCameraRotation().Vector();
+	return true;
 }
 
 bool UTankVisionConeComponent::IsInCone(FVector Point) const

@@ -199,6 +199,9 @@ protected:
 	UFUNCTION()
 	void HandleBoarded(APawn* Pawn);
 
+	UFUNCTION()
+	void ApplySettings();
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Tank")
 	TObjectPtr<UBoxComponent> HullCollision;
 
@@ -325,6 +328,8 @@ private:
 	TObjectPtr<UUserWidget> OverviewHud;
 
 	bool bOverviewView = false;
+	// What the Blueprint asks for; the menu can only switch it off.
+	bool bLeansByDesign = true;
 
 	TWeakObjectPtr<APlayerController> InputController;
 	FVector2D FallbackDrive = FVector2D::ZeroVector;

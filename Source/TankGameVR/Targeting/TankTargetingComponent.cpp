@@ -3,6 +3,7 @@
 #include "Targeting/TargetableComponent.h"
 #include "Settings/TankSettingsSubsystem.h"
 #include "Tank/TankDebug.h"
+#include "Tank/TankVisionConeComponent.h"
 #include "CollisionQueryParams.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
@@ -25,6 +26,7 @@ void UTankTargetingComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	ResolveComponents();
+	Vision = GetOwner()->FindComponentByClass<UTankVisionConeComponent>();
 	AimRotation = GetSightTransform().GetRotation();
 
 	if (UTankSettingsSubsystem* SettingsSubsystem = UTankSettingsSubsystem::Get(this))
@@ -142,7 +144,7 @@ void UTankTargetingComponent::HandleTargetRemoved(UTargetableComponent* Target)
 		SetTarget(nullptr, TEXT("Target removed"));
 		if (bAimAssistEnabled)
 		{
-			TryAcquire(GetAimDirection(), TEXT("Re-acquired after target removed"));
+			TryAcquire(GetAcquireDirection(), TEXT("Re-acquired after target removed"));
 		}
 	}
 }
@@ -286,6 +288,14 @@ bool UTankTargetingComponent::RequestTargetSwitch(int32 Direction)
 		return false;
 	}
 	LastSwitchTime = Time;
+	// The stick wins until the player looks somewhere else.
+	FVector Eye;
+	FVector Look;
+	if (GetLook(Eye, Look))
+	{
+		bStickHasLock = true;
+		StickLook = GetSightTransform().InverseTransformVectorNoScale(Look);
+	}
 	SetTarget(Candidates[Index].Target, FString::Printf(TEXT("Switched %s (score %.1f, yaw %+.1f)"), SideName,
 		FMath::Abs(Candidates[Index].YawOffset), Candidates[Index].YawOffset));
 	return true;
@@ -300,7 +310,7 @@ void UTankTargetingComponent::MaintainCurrentTarget(double Time)
 		Target = nullptr;
 		if (bAimAssistEnabled)
 		{
-			TryAcquire(GetAimDirection(), TEXT("Re-acquired after target lost"));
+			TryAcquire(GetAcquireDirection(), TEXT("Re-acquired after target lost"));
 		}
 		return;
 	}
@@ -327,7 +337,86 @@ void UTankTargetingComponent::MaintainCurrentTarget(double Time)
 	else if (Time - IneligibleSince >= TargetSelectionSmoothing)
 	{
 		SetTarget(nullptr, FString::Printf(TEXT("Target no longer eligible (%s)"), *StaticEnum<ETargetRejectReason>()->GetNameStringByValue(static_cast<int64>(Candidate.RejectReason))));
-		TryAcquire(GetAimDirection(), TEXT("Re-acquired after previous target became ineligible"));
+		TryAcquire(GetAcquireDirection(), TEXT("Re-acquired after previous target became ineligible"));
+	}
+}
+
+bool UTankTargetingComponent::GetLook(FVector& OutEye, FVector& OutDirection) const
+{
+	const UTankSettingsSubsystem* SettingsSubsystem = Settings.Get();
+	return (!SettingsSubsystem || SettingsSubsystem->IsLookAimEnabled()) && Vision.IsValid() && Vision->GetGaze(OutEye, OutDirection);
+}
+
+bool UTankTargetingComponent::IsLookAimActive() const
+{
+	FVector Eye;
+	FVector Look;
+	return bAimAssistEnabled && GetLook(Eye, Look);
+}
+
+FVector UTankTargetingComponent::GetAcquireDirection() const
+{
+	FVector Eye;
+	FVector Look;
+	return !bStickHasLock && GetLook(Eye, Look) ? Look : GetAimDirection();
+}
+
+void UTankTargetingComponent::UpdateLook(double Time)
+{
+	FVector Eye;
+	FVector Look;
+	if (!GetLook(Eye, Look))
+	{
+		LookedAt = nullptr;
+		bStickHasLock = false;
+		return;
+	}
+	auto AngleTo = [](const FVector& A, const FVector& B)
+	{
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(A, B), -1.0, 1.0))));
+	};
+	if (bStickHasLock)
+	{
+		// Measured from the hull: the tank turning under the player is not the player looking away.
+		if (AngleTo(GetSightTransform().InverseTransformVectorNoScale(Look), StickLook) < LookResumeAngle)
+		{
+			LookedAt = nullptr;
+			return;
+		}
+		bStickHasLock = false;
+	}
+
+	UTargetableComponent* Best = nullptr;
+	float BestAngle = LookAngle;
+	float CurrentAngle = 180.0f;
+	for (const FTargetCandidate& Candidate : LastCandidates)
+	{
+		if (!IsValid(Candidate.Target) || !Candidate.Target->IsValidTarget() || !Candidate.IsEligible())
+		{
+			continue;
+		}
+		const float Angle = AngleTo((Candidate.Target->GetTargetLocation() - Eye).GetSafeNormal(), Look);
+		CurrentAngle = Candidate.Target == CurrentTarget.Get() ? Angle : CurrentAngle;
+		if (Angle <= BestAngle)
+		{
+			BestAngle = Angle;
+			Best = Candidate.Target;
+		}
+	}
+	if (!Best || Best == CurrentTarget.Get() || CurrentAngle - BestAngle < LookSwitchMargin)
+	{
+		LookedAt = nullptr;
+		return;
+	}
+	if (LookedAt.Get() != Best)
+	{
+		LookedAt = Best;
+		LookedAtSince = Time;
+	}
+	if (Time - LookedAtSince >= LookDwellTime)
+	{
+		LookedAt = nullptr;
+		SetTarget(Best, TEXT("Looked at"));
 	}
 }
 
@@ -474,6 +563,7 @@ void UTankTargetingComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		if (CurrentTarget.IsValid())
 		{
 			HandleSwitchInput(Time);
+			UpdateLook(Time);
 		}
 		else
 		{
@@ -496,7 +586,7 @@ void UTankTargetingComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			if (bAutoAcquire && bHandsOff && Time >= NextAutoAcquireTime)
 			{
 				NextAutoAcquireTime = Time + AutoAcquireInterval;
-				TryAcquire(GetAimDirection(), TEXT("Acquired"));
+				TryAcquire(GetAcquireDirection(), TEXT("Acquired"));
 			}
 		}
 	}

@@ -390,7 +390,7 @@ void UCockpitDisplayWidget::UpdateDisplay()
 		Markers[Index]->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	LastStatus = FString::Printf(TEXT("AIM ASSIST: %s"), bAssist ? TEXT("ON") : TEXT("OFF"));
+	LastStatus = FString::Printf(TEXT("AIM ASSIST: %s"), bAssist ? (Targeting_->IsLookAimActive() ? TEXT("LOOK") : TEXT("ON")) : TEXT("OFF"));
 	if (Current)
 	{
 		const float Meters = static_cast<float>(FVector::Dist(Origin, Current->GetTargetLocation()) / 100.0);

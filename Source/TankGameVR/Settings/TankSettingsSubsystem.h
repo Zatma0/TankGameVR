@@ -17,9 +17,19 @@ public:
 
 	UPROPERTY()
 	bool bAimAssistEnabled = true;
+
+	UPROPERTY()
+	bool bLookAimEnabled = true;
+
+	UPROPERTY()
+	bool bHullLeanEnabled = true;
+
+	UPROPERTY()
+	float MasterVolume = 1.0f;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAimAssistSettingChanged, bool, bEnabled);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnTankSettingsChanged);
 
 // Loads the settings at startup, saves on every change and notifies listeners.
 UCLASS()
@@ -44,6 +54,31 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Tank|Settings")
 	FOnAimAssistSettingChanged OnAimAssistChanged;
 
+	/** Any of the settings changed. */
+	UPROPERTY(BlueprintAssignable, Category = "Tank|Settings")
+	FOnTankSettingsChanged OnSettingsChanged;
+
+	/** The lock goes to the enemy the player looks at. Only matters with Aim Assist on. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Settings")
+	bool IsLookAimEnabled() const { return bLookAimEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "Tank|Settings")
+	void SetLookAimEnabled(bool bEnabled);
+
+	/** Off: the hull stays level on hills (easier on the stomach in VR). */
+	UFUNCTION(BlueprintPure, Category = "Tank|Settings")
+	bool IsHullLeanEnabled() const { return bHullLeanEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "Tank|Settings")
+	void SetHullLeanEnabled(bool bEnabled);
+
+	/** 0 to 1. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Settings")
+	float GetMasterVolume() const { return MasterVolume; }
+
+	UFUNCTION(BlueprintCallable, Category = "Tank|Settings")
+	void SetMasterVolume(float Volume);
+
 		UFUNCTION(BlueprintCallable, Category = "Tank|Settings")
 	void LoadSettings();
 
@@ -55,6 +90,12 @@ public:
 	static const TCHAR* DefaultSlotName;
 
 private:
+	void Changed();
+	void ApplyVolume() const;
+
 	FString SlotName = DefaultSlotName;
 	bool bAimAssistEnabled = true;
+	bool bLookAimEnabled = true;
+	bool bHullLeanEnabled = true;
+	float MasterVolume = 1.0f;
 };

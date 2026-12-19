@@ -212,12 +212,27 @@ void ATankVehicle::BeginPlay()
 
 	Seat->OnBoarded.AddDynamic(this, &ATankVehicle::HandleBoarded);
 
+	bLeansByDesign = TankMovement->bTiltWithGround;
+	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(this))
+	{
+		Settings->OnSettingsChanged.AddDynamic(this, &ATankVehicle::ApplySettings);
+		ApplySettings();
+	}
+
 	Display->InitWidget();
 	if (UCockpitDisplayWidget* DisplayWidget = Cast<UCockpitDisplayWidget>(Display->GetWidget()))
 	{
 		DisplayWidget->SetTargeting(Targeting);
 		DisplayWidget->SetBreech(Breech);
 		DisplayWidget->SetTank(this);
+	}
+}
+
+void ATankVehicle::ApplySettings()
+{
+	if (const UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(this))
+	{
+		TankMovement->bTiltWithGround = bLeansByDesign && Settings->IsHullLeanEnabled();
 	}
 }
 
@@ -314,6 +329,10 @@ void ATankVehicle::OnToggleAimAssist(const FInputActionValue& Value)
 
 void ATankVehicle::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(this))
+	{
+		Settings->OnSettingsChanged.RemoveDynamic(this, &ATankVehicle::ApplySettings);
+	}
 	if (OverviewHud)
 	{
 		OverviewHud->RemoveFromParent();

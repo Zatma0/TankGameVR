@@ -8,6 +8,7 @@
 class UTargetableComponent;
 class UTargetRegistrySubsystem;
 class UTankSettingsSubsystem;
+class UTankVisionConeComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTankTargetChanged, UTargetableComponent*, OldTarget, UTargetableComponent*, NewTarget);
 
@@ -98,6 +99,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Acquire", meta = (ClampMin = "0.0", Units = "Seconds"))
 	float AutoAcquireAfterManualDelay = 0.75f;
 
+	/** Looking at an enemy this close to the middle of the view moves the lock onto it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Look", meta = (ClampMin = "1.0", ClampMax = "45.0", Units = "Degrees"))
+	float LookAngle = 12.0f;
+
+	/** Look at it for this long first, so a glance across the field changes nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Look", meta = (ClampMin = "0.0", Units = "Seconds"))
+	float LookDwellTime = 0.35f;
+
+	/** The other enemy must be this much closer to the middle of the view than the locked one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Look", meta = (ClampMin = "0.0", Units = "Degrees"))
+	float LookSwitchMargin = 3.0f;
+
+	/** After a switch with the stick the eyes take over again once the head has turned this far. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Look", meta = (ClampMin = "0.0", Units = "Degrees"))
+	float LookResumeAngle = 8.0f;
+
 	/** How often all targets are re-checked. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting|Acquire", meta = (ClampMin = "0.02", Units = "Seconds"))
 	float CandidateRefreshInterval = 0.1f;
@@ -148,6 +165,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Targeting")
 	bool IsAimAssistEnabled() const { return bAimAssistEnabled; }
+
+	/** The lock follows the player's eyes right now (setting on, someone in the cockpit). */
+	UFUNCTION(BlueprintPure, Category = "Targeting|Look")
+	bool IsLookAimActive() const;
 
 	UFUNCTION(BlueprintPure, Category = "Targeting")
 	UTargetableComponent* GetCurrentTarget() const { return CurrentTarget.Get(); }
@@ -204,6 +225,9 @@ private:
 	bool TryAcquire(const FVector& ReferenceDirection, const FString& Reason);
 	void MaintainCurrentTarget(double Now);
 	void HandleSwitchInput(double Now);
+	void UpdateLook(double Now);
+	bool GetLook(FVector& OutEye, FVector& OutDirection) const;
+	FVector GetAcquireDirection() const;
 	void UpdateManualAim(float DeltaTime);
 	void UpdateAim(float DeltaTime);
 	void SyncManualAnglesToAim();
@@ -227,6 +251,8 @@ private:
 	TArray<FTargetCandidate> LastCandidates;
 
 	TWeakObjectPtr<UTargetableComponent> CurrentTarget;
+	TWeakObjectPtr<UTargetableComponent> LookedAt;
+	TWeakObjectPtr<UTankVisionConeComponent> Vision;
 	TWeakObjectPtr<UTankSettingsSubsystem> Settings;
 	FDelegateHandle TargetRemovedHandle;
 
@@ -251,5 +277,9 @@ private:
 	double NextCandidateRefreshTime = 0.0;
 	double IdleSince = -1.0;
 	double LastManualAimTime = -1000.0;
+	double LookedAtSince = 0.0;
+	// Where the eyes were (seen from the hull) when the stick last picked a target.
+	FVector StickLook = FVector::ForwardVector;
+	bool bStickHasLock = false;
 	FString LastDecision;
 };
