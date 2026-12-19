@@ -1,5 +1,6 @@
 #include "Weapons/TankShellProjectile.h"
 #include "Audio/TankAudio.h"
+#include "Combat/TankBlast.h"
 #include "Combat/TankGroundFire.h"
 #include "Combat/TankHealthComponent.h"
 #include "Components/PointLightComponent.h"
@@ -161,6 +162,8 @@ void ATankShellProjectile::HandleHit(UPrimitiveComponent* HitComponent, AActor* 
 	const bool bVehicle = OtherActor && OtherActor->FindComponentByClass<UTankHealthComponent>();
 	USoundBase* Sound = (bVehicle || GroundImpactSound.IsNull()) ? ImpactSound.LoadSynchronous() : GroundImpactSound.LoadSynchronous();
 	UTankAudioSubsystem::PlayAt(this, Sound, Hit.ImpactPoint, 0.85f, ImpactSoundPitch * FMath::FRandRange(0.95f, 1.05f), ImpactReach);
+	const ETankBlastKind Blast = SplashRadius > 0.0f ? ETankBlastKind::HighExplosive : (bVehicle ? ETankBlastKind::Sparks : ETankBlastKind::Dirt);
+	ATankBlast::Spawn(this, Blast, Hit.ImpactPoint, Hit.ImpactNormal);
 	OnImpact.Broadcast(OtherActor, Hit.ImpactPoint);
 
 	// Stop and show the flash for a moment.

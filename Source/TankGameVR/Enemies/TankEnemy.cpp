@@ -1,4 +1,5 @@
 #include "Enemies/TankEnemy.h"
+#include "Combat/TankBlast.h"
 #include "Audio/TankEnemyAudioComponent.h"
 #include "Combat/TankHealthComponent.h"
 #include "Enemies/EnemyDriveComponent.h"
@@ -264,6 +265,7 @@ void ATankEnemy::HandleDamaged(UTankHealthComponent* HealthComponent, float Dama
 void ATankEnemy::HandleDied(UTankHealthComponent* HealthComponent, AActor* Killer)
 {
 	BecomeWreck();
+	ATankBlast::Spawn(this, ETankBlastKind::Vehicle, GetActorLocation() + FVector(0.0, 0.0, 60.0), FVector::UpVector);
 }
 
 void ATankEnemy::BecomeWreck()

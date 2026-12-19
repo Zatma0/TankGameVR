@@ -2,6 +2,7 @@
 #include "Weapons/TankBreechComponent.h"
 #include "Weapons/TankShellProjectile.h"
 #include "Audio/TankAudio.h"
+#include "Combat/TankBlast.h"
 #include "Combat/TankDamageTypes.h"
 #include "Combat/TankGroundFire.h"
 #include "Combat/TankHealthComponent.h"
@@ -112,6 +113,7 @@ bool UTankCannonComponent::Fire()
 	UTankAudioSubsystem::PlayInside(this, InteriorFireSound.LoadSynchronous(), 0.75f, ShotPitch);
 	PlayBothHands(FireHaptic.LoadSynchronous(), 1.0f);
 	ShowMuzzleFlash(true);
+	ATankBlast::Spawn(this, ETankBlastKind::Muzzle, Muzzle.GetLocation(), Muzzle.GetRotation().GetForwardVector());
 	FlashRemaining = MuzzleFlashTime;
 
 	UE_LOG(LogTankGame, Log, TEXT("%s fired shot %d"), *GetOwner()->GetName(), ShotsFired);
