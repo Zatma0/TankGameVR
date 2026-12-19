@@ -623,6 +623,60 @@ bool FTankUgurkanEnemyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Killing the last enemy of a wave makes his spawner clear the others on the spot. That used to crash the game.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankUgurkanWaveEndTest, "Tank.Content.UgurkanWaveEndsWhileAnEnemyDies", TankTestFlags)
+bool FTankUgurkanWaveEndTest::RunTest(const FString& Parameters)
+{
+	UClass* Theirs = LoadBlueprintClass(TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase"));
+	if (!TestNotNull(TEXT("Ugurkan's BP_EnemyBase loads"), Theirs))
+	{
+		return false;
+	}
+	FWorld Test;
+	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(Test.World))
+	{
+		Settings->SetSaveSlotForTesting(ContentTestSlot);
+	}
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(ContentTestSlot, 0); };
+	SpawnPlayerTank(Test);
+	Test.Tick(0.1f);
+	UTankLevelSetupSubsystem* Setup = Test.World->GetSubsystem<UTankLevelSetupSubsystem>();
+
+	TArray<TWeakObjectPtr<AActor>> Placeholders;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Placeholders.Add(Test.World->SpawnActor<AActor>(Theirs, FTransform(FVector(3000, Index * 1500 - 1500, 400)), Params));
+	}
+	Test.Tick(0.3f);
+	TArray<TWeakObjectPtr<ATankEnemy>> Ours;
+	for (const TWeakObjectPtr<AActor>& Placeholder : Placeholders)
+	{
+		Ours.Add(Setup->GetReplacement(Placeholder.Get()));
+		if (!TestTrue(TEXT("swapped for one of ours"), Ours.Last().IsValid()))
+		{
+			return false;
+		}
+	}
+	// The other two go the moment the last one does.
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		FScriptDelegate Clear;
+		Clear.BindUFunction(Placeholders[Index].Get(), TEXT("K2_DestroyActor"));
+		Placeholders[2]->OnDestroyed.Add(Clear);
+	}
+	UGameplayStatics::ApplyDamage(Ours[2].Get(), 1000.0f, nullptr, nullptr, UTankDamageType_HE::StaticClass());
+	Test.Tick(0.3f);
+	TestTrue(TEXT("the killed one stays as a wreck"), Ours[2].IsValid() && Ours[2]->IsWrecked());
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		TestFalse(TEXT("stand-in gone"), Placeholders[Index].IsValid());
+	}
+	TestFalse(TEXT("the others are gone with theirs"), Ours[0].IsValid() || Ours[1].IsValid());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankContentSpawnerTest, "Tank.Content.UgurkanSpawnerRatesAndWaves", TankTestFlags)
 bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 {

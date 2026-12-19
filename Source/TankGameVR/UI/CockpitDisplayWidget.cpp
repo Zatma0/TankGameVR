@@ -103,7 +103,10 @@ void UCockpitDisplayWidget::BuildDefaultLayout()
 
 	StatusText = MakeText(30);
 	UCanvasPanelSlot* StatusSlot = Canvas->AddChildToCanvas(StatusText);
-	StatusSlot->SetPosition(FVector2D(28.0, 20.0));
+	// Bottom left, above the target line: the gun line needs the whole top row.
+	StatusSlot->SetAnchors(FAnchors(0.0f, 1.0f));
+	StatusSlot->SetAlignment(FVector2D(0.0, 1.0));
+	StatusSlot->SetPosition(FVector2D(28.0, -112.0));
 	StatusSlot->SetAutoSize(true);
 
 	TargetText = MakeText(34);
@@ -356,7 +359,6 @@ void UCockpitDisplayWidget::UpdateDisplay()
 		Registry->GetValidTargets(Targets);
 	}
 	const FVector Origin = Targeting_->GetAimOrigin();
-	bool bCurrentOnScreen = false;
 	int32 Used = 0;
 	for (UTargetableComponent* Target : Targets)
 	{
@@ -369,7 +371,6 @@ void UCockpitDisplayWidget::UpdateDisplay()
 		UTankSightMath::ProjectToSight(Sight, SightFieldOfView, Aspect, Target->GetTargetLocation(), UV, bOnScreen);
 
 		const bool bSelected = Target == Current;
-		bCurrentOnScreen |= bSelected && bOnScreen;
 		FLinearColor Color = InactiveColor;
 		if (bSelected)
 		{
@@ -394,8 +395,8 @@ void UCockpitDisplayWidget::UpdateDisplay()
 	if (Current)
 	{
 		const float Meters = static_cast<float>(FVector::Dist(Origin, Current->GetTargetLocation()) / 100.0);
-		LastTargetLine = FString::Printf(TEXT("TARGET: %s  %.0f m%s%s"), *Current->GetTargetDisplayName().ToString(), Meters,
-			bCurrentOnScreen ? TEXT("") : TEXT("  (OFF SCREEN)"), Targeting_->IsOnTarget() ? TEXT("") : TEXT("  LAYING GUN..."));
+		LastTargetLine = FString::Printf(TEXT("%s  %.0f m%s"), *Current->GetTargetDisplayName().ToString(), Meters,
+			Targeting_->IsOnTarget() ? TEXT("") : TEXT("  LAYING GUN..."));
 	}
 	else if (!bAssist)
 	{

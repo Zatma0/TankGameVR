@@ -398,49 +398,51 @@ void UTankLevelSetupSubsystem::Replace(AActor* Placeholder)
 	UE_LOG(LogTankGame, Log, TEXT("%s from the level's spawner is now %s at %s"), *Placeholder->GetName(), *Ours->GetName(), *Where.GetLocation().ToCompactString());
 }
 
+// In both handlers the entry is taken out first and the list is not touched again: telling the spawner can end its wave,
+// which destroys the other enemies and changes the list right here.
 void UTankLevelSetupSubsystem::HandleOursDied(UTankHealthComponent* HealthComponent, AActor* Killer)
 {
 	const AActor* Dead = HealthComponent ? HealthComponent->GetOwner() : nullptr;
-	for (int32 Index = Swaps.Num() - 1; Index >= 0; --Index)
+	const int32 Index = Dead ? Swaps.IndexOfByPredicate([Dead](const FSwap& Swap) { return Swap.Ours.Get() == Dead; }) : INDEX_NONE;
+	if (Index == INDEX_NONE)
 	{
-		if (Swaps[Index].Ours.Get() != Dead)
-		{
-			continue;
-		}
-		AActor* Placeholder = Swaps[Index].Placeholder.Get();
-		Swaps.RemoveAt(Index);
-		if (Placeholder)
-		{
-			// Tell its spawner the way its own enemy would have.
-			CallDispatcher(Placeholder, PlaceholderDiedEvent);
-			Placeholder->Destroy();
-		}
+		return;
+	}
+	const TWeakObjectPtr<AActor> Placeholder = Swaps[Index].Placeholder;
+	Swaps.RemoveAt(Index);
+	if (Placeholder.IsValid())
+	{
+		// Tell its spawner the way its own enemy would have.
+		CallDispatcher(Placeholder.Get(), PlaceholderDiedEvent);
+	}
+	if (Placeholder.IsValid())
+	{
+		Placeholder->Destroy();
 	}
 }
 
 void UTankLevelSetupSubsystem::HandleActorDestroyed(AActor* Actor)
 {
-	for (int32 Index = Swaps.Num() - 1; Index >= 0; --Index)
+	const int32 Index = Actor ? Swaps.IndexOfByPredicate([Actor](const FSwap& Swap) { return Swap.Ours.Get() == Actor || Swap.Placeholder.Get() == Actor; }) : INDEX_NONE;
+	if (Index == INDEX_NONE)
 	{
-		const FSwap Swap = Swaps[Index];
-		if (Swap.Ours.Get() == Actor)
+		return;
+	}
+	const FSwap Swap = Swaps[Index];
+	Swaps.RemoveAt(Index);
+	ATankEnemy* Ours = Swap.Ours.Get();
+	if (Ours == Actor)
+	{
+		// Ours was removed without being killed (restart): take the stand-in along.
+		if (AActor* Placeholder = Swap.Placeholder.Get())
 		{
-			// Ours was removed without being killed (restart): take the stand-in along.
-			Swaps.RemoveAt(Index);
-			if (AActor* Placeholder = Swap.Placeholder.Get())
-			{
-				Placeholder->Destroy();
-			}
+			Placeholder->Destroy();
 		}
-		else if (Swap.Placeholder.Get() == Actor)
-		{
-			// The spawner removed its enemy: ours goes too, unless it is already a wreck.
-			Swaps.RemoveAt(Index);
-			if (ATankEnemy* Ours = Swap.Ours.Get(); Ours && !Ours->IsWrecked())
-			{
-				Ours->Destroy();
-			}
-		}
+	}
+	else if (Ours && !Ours->IsWrecked())
+	{
+		// The spawner removed its enemy: ours goes too, unless it is already a wreck.
+		Ours->Destroy();
 	}
 }
 
