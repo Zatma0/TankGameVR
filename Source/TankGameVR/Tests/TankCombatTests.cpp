@@ -580,7 +580,7 @@ bool FTankPlaceholderEnemyTest::RunTest(const FString& Parameters)
 	Test.Tick(8.0f);
 	TestEqual(TEXT("no waves of our own on top"), CountEnemies(), 1);
 
-	// Killing ours scores and tells the spawner through its own event.
+	// Killing ours scores and removes the stand-in, whose own event tells its spawner.
 	Damage(Car, 1000.0f, UTankDamageType_HE::StaticClass());
 	Test.Tick(0.2f);
 	TestEqual(TEXT("the spawner's died event fired once"), ATankPlaceholderEnemyStub::TotalDied, 1);
@@ -598,7 +598,7 @@ bool FTankPlaceholderEnemyTest::RunTest(const FString& Parameters)
 	Second->Destroy();
 	Test.Tick(0.2f);
 	TestFalse(TEXT("ours is removed with it"), Tank.IsValid());
-	TestEqual(TEXT("no died event for that"), ATankPlaceholderEnemyStub::TotalDied, 1);
+	TestEqual(TEXT("only its own died event, nothing from us"), ATankPlaceholderEnemyStub::TotalDied, 2);
 	TestEqual(TEXT("two swaps in total"), Setup->GetReplacedCount(), 2);
 	UGameplayStatics::DeleteGameInSlot(CombatTestSlot, 0);
 	return true;

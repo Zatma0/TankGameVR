@@ -235,23 +235,30 @@ get a box.
 **A spawner of the level's own** (Ugurkan's `BP_EnemySpawner` with `BP_EnemyBase`).
 Every `BP_EnemyBase` his spawner creates is swapped for the real enemy of that type: the DT row it was given
 (`EnemyBase_RowName`: `Tank_Row`, `ArmoredCar_Row`, `AntiTank_Row`), or `SpawnedEnemyType` when there is no row. His
-actor stays as a hidden stand-in attached to ours, and when ours is destroyed his `OnEnemyDied` dispatcher fires and
-the stand-in is removed. If his spawner removes its enemy, ours goes too (his `WaveOver` clears the field that way).
+actor stays as a hidden stand-in attached to ours. When ours is killed the stand-in is destroyed, and his own
+`OnEnemyDied` (fired when a `BP_EnemyBase` is destroyed) tells his spawner. If his spawner removes its enemy, ours
+goes too (his `WaveOver` clears the field that way).
 
 - With his first enemy the director hands the waves over: from then on his spawner decides when and what; the
-  director only spawns the vehicle, keeps score and handles game over and restart. The cockpit display shows his
-  `WaveCount`. A spawner can also report itself with `SetExternalWave(Number, SecondsToNextWave)`; then the display
-  shows the time to the next wave too.
+  director only spawns the vehicle, keeps score and handles game over and restart. The cockpit display reads his
+  `WaveCount` and, between waves, the time left on his `NextWaveDelayTimer`. A spawner can also report itself with
+  `SetExternalWave(Number, SecondsToNextWave)`.
+- **The tank tells his spawner two things, nothing else** (`ATankVehicle`, so `BP_PlayerTank` and
+  `BP_PlayerTankUgurkan` alike; names under *Tank > Waves* in their details):
+  - Picking up the radio handset while his spawner waits after `WaveOver` (its `NextWaveDelayTimer` runs) calls his
+    `StartNextWave`. During a wave, before the first one and after a death it does nothing.
+  - The tank being destroyed calls his `PlayerDeath`.
+  His waves, wave end (his `BP_EnemySpawner_AutoGenFunc` / time limit), rest timer and HUD (`WBP_TankGameHUD`,
+  `WBP_WaveTimer`) are all his own; no C++ writes to his spawner.
 - How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
   `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. The budget is
   his own sum in `TotalForceCalculation` (`ForceBase`, `LinearModifier`, `ForceCurve`, `ForceCurveExponent`); ours
   does not change it. Which types can come is set by the phase in `E_WaveGameplayState`.
-- His wave ends when all its enemies have come and are destroyed (`PaceSpawner`). Left alone, every enemy that goes
-  ends a wave, also the ones `WaveOver` clears, so one kill skipped several waves. His time limit is paused for the
-  same reason. At most `MaxSpawnerEnemies` (4, on the director) are out at once.
-- When our tank is destroyed his spawner is removed and a fresh one (same place, same settings) starts with the
-  director's restart, back at wave 1. His `PlayerDeath` event is not used, it quits the game. The player's own state is on the tank:
-  `BP_PlayerTank` > `Health` (`IsDead`, `OnDied`), no separate bool needed.
+- At most `MaxSpawnerEnemies` (4, on the director) of his enemies are out at once; the others wait hidden and still
+  count in his `EnemyList`.
+- After a game over the director's restart opens the level again (`bReloadLevelForLevelSpawner`), so his spawner
+  starts from its own first wave. The player's own state is on the tank: `BP_PlayerTank` > `Health` (`IsDead`,
+  `OnDied`), no separate bool needed.
 - His own wave HUD is `WBP_TankGameHUD`. `UTankWaveHudWidget` (wave, `NEXT WAVE m:ss`, enemies by type) is still
   there for a WBP that wants it: `ShowWaveHud`, or bind texts to `GetWaveText` / `GetTimerText` / `GetEnemiesText`.
 - The enemy appears where his spawner put it if that is free, level ground away from the player and out of the

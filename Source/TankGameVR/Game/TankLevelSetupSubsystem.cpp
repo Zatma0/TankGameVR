@@ -4,7 +4,6 @@
 #include "Game/TankArenaDirector.h"
 #include "Tank/TankVehicle.h"
 #include "TankGameVR.h"
-#include "Blueprint/UserWidget.h"
 #include "Components/BoxComponent.h"
 #include "Components/BrushComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -16,8 +15,6 @@
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavigationSystem.h"
 #include "PhysicsEngine/BodySetup.h"
-#include "TimerManager.h"
-#include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -31,12 +28,6 @@ namespace
 	const TCHAR* const PlaceholderEnemyPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase");
 	const TCHAR* const SpawnerPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner");
 	const FName SpawnerWaveProperty(TEXT("WaveCount"));
-	const FName SpawnerActiveProperty(TEXT("WaveActive"));
-	const FName SpawnerAllSentProperty(TEXT("SpawnOver"));
-	const FName SpawnerTimerProperty(TEXT("TimerHandle"));
-	const FName SpawnerHudProperty(TEXT("WBP_Ref"));
-	const FName HudCountdownProperty(TEXT("WBP_WaveTimer"));
-	const FName SpawnerWaveOverEvent(TEXT("WaveOver"));
 	// His spawner names the DT row (Tank_Row, ArmoredCar_Row, AntiTank_Row) on the enemy right after spawning it.
 	const FName PlaceholderRowProperty(TEXT("EnemyBase_RowName"));
 
@@ -64,33 +55,6 @@ namespace
 		return 0;
 	}
 
-	bool ReadBool(const UObject* Object, FName PropertyName)
-	{
-		const FBoolProperty* Property = FindFProperty<FBoolProperty>(Object->GetClass(), PropertyName);
-		return Property && Property->GetPropertyValue_InContainer(Object);
-	}
-
-	void WriteNumber(UObject* Object, FName PropertyName, double Value)
-	{
-		const FNumericProperty* Property = FindFProperty<FNumericProperty>(Object->GetClass(), PropertyName);
-		if (Property && Property->IsFloatingPoint())
-		{
-			Property->SetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Object), Value);
-		}
-	}
-
-	FTimerHandle* FindTimer(AActor* Actor, FName PropertyName)
-	{
-		const FStructProperty* Property = FindFProperty<FStructProperty>(Actor->GetClass(), PropertyName);
-		return Property && Property->Struct == FTimerHandle::StaticStruct() ? Property->ContainerPtrToValuePtr<FTimerHandle>(Actor) : nullptr;
-	}
-
-	UUserWidget* FindHud(const AActor* LevelSpawner)
-	{
-		const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(LevelSpawner->GetClass(), SpawnerHudProperty);
-		return Property ? Cast<UUserWidget>(Property->GetObjectPropertyValue_InContainer(LevelSpawner)) : nullptr;
-	}
-
 	/** Enemy type from the DT row name the spawner gave it, -1 if there is none. */
 	int32 TypeFromRowName(const UObject* Object)
 	{
@@ -109,26 +73,6 @@ namespace
 			return static_cast<int32>(ETankEnemyType::Tank);
 		}
 		return -1;
-	}
-
-	/** Fires a Blueprint event dispatcher by name; object inputs get the actor itself. */
-	void CallDispatcher(AActor* Actor, FName EventName)
-	{
-		const FMulticastDelegateProperty* Event = FindFProperty<FMulticastDelegateProperty>(Actor->GetClass(), EventName);
-		const FMulticastScriptDelegate* Delegate = Event ? Event->GetMulticastDelegate(Event->ContainerPtrToValuePtr<void>(Actor)) : nullptr;
-		if (!Delegate || !Event->SignatureFunction)
-		{
-			return;
-		}
-		FStructOnScope Params(Event->SignatureFunction);
-		for (TFieldIterator<FObjectPropertyBase> It(Event->SignatureFunction); It; ++It)
-		{
-			if (Actor->IsA(It->PropertyClass))
-			{
-				It->SetObjectPropertyValue_InContainer(Params.GetStructMemory(), Actor);
-			}
-		}
-		Delegate->ProcessDelegate<UObject>(Params.GetStructMemory());
 	}
 }
 
@@ -154,12 +98,10 @@ void UTankLevelSetupSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		PlaceholderClass = LoadBlueprintClassIfThere(PlaceholderEnemyPackage);
 	}
 	SpawnerClass = LoadBlueprintClassIfThere(SpawnerPackage);
-	RememberSpawnerSettings();
 	WatchForPlaceholders();
 	// Only levels that are meant for the tank.
 	for (TActorIterator<ATankVehicle> It(&InWorld); It; ++It)
 	{
-		BindPlayer();
 		SetUpLevel();
 		break;
 	}
@@ -406,14 +348,8 @@ void UTankLevelSetupSubsystem::TakeOver(AActor* Placeholder)
 	{
 		Part->SetComponentTickEnabled(false);
 	}
-	// The spawner ends its wave on any enemy that goes, also on those it clears away itself, so one kill skipped several
-	// waves. PaceSpawner tells it when the wave is really over.
-	AActor* LevelSpawner = FindSpawner();
-	const FMulticastInlineDelegateProperty* Event = FindFProperty<FMulticastInlineDelegateProperty>(Placeholder->GetClass(), PlaceholderDiedEvent);
-	if (Event && CanPace(LevelSpawner))
-	{
-		Event->ContainerPtrToValuePtr<FMulticastScriptDelegate>(Placeholder)->RemoveAll(LevelSpawner);
-	}
+	// Its spawner stays bound to it: when ours is killed the stand-in is destroyed, and that is the spawner's own
+	// "enemy died" (BP_EnemyBase fires OnEnemyDied when it is destroyed).
 }
 
 void UTankLevelSetupSubsystem::Replace(AActor* Placeholder)
@@ -463,11 +399,7 @@ void UTankLevelSetupSubsystem::HandleOursDied(UTankHealthComponent* HealthCompon
 	Swaps.RemoveAt(Index);
 	if (Placeholder.IsValid())
 	{
-		// Tell its spawner the way its own enemy would have.
-		CallDispatcher(Placeholder.Get(), PlaceholderDiedEvent);
-	}
-	if (Placeholder.IsValid())
-	{
+		// Its spawner hears of it the way it hears of its own enemies dying.
 		Placeholder->Destroy();
 	}
 }
@@ -497,23 +429,6 @@ void UTankLevelSetupSubsystem::HandleActorDestroyed(AActor* Actor)
 	}
 }
 
-void UTankLevelSetupSubsystem::BindPlayer()
-{
-	if (PlayerHealth.IsValid())
-	{
-		return;
-	}
-	for (TActorIterator<ATankVehicle> It(GetWorld()); It; ++It)
-	{
-		if (UTankHealthComponent* Health = It->FindComponentByClass<UTankHealthComponent>())
-		{
-			PlayerHealth = Health;
-			Health->OnDied.AddUniqueDynamic(this, &UTankLevelSetupSubsystem::HandlePlayerDied);
-		}
-		break;
-	}
-}
-
 AActor* UTankLevelSetupSubsystem::FindSpawner()
 {
 	if (!Spawner.IsValid() && SpawnerClass)
@@ -527,151 +442,10 @@ AActor* UTankLevelSetupSubsystem::FindSpawner()
 	return Spawner.Get();
 }
 
-void UTankLevelSetupSubsystem::HandlePlayerDied(UTankHealthComponent* HealthComponent, AActor* Killer)
-{
-	// Not its own PlayerDeath event: that one closes the game.
-	StopSpawner();
-}
-
-void UTankLevelSetupSubsystem::RememberSpawnerSettings()
-{
-	const AActor* LevelSpawner = FindSpawner();
-	if (!LevelSpawner)
-	{
-		return;
-	}
-	SpawnerSettings.Reset();
-	const UObject* Defaults = SpawnerClass->GetDefaultObject();
-	for (TFieldIterator<FProperty> It(SpawnerClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
-	{
-		if (It->HasAnyPropertyFlags(CPF_Edit) && !It->IsA<FObjectPropertyBase>() && !It->Identical_InContainer(LevelSpawner, Defaults))
-		{
-			FString Value;
-			It->ExportTextItem_InContainer(Value, LevelSpawner, nullptr, nullptr, PPF_None);
-			SpawnerSettings.Add(It->GetFName(), Value);
-		}
-	}
-}
-
-void UTankLevelSetupSubsystem::StopSpawner()
-{
-	AActor* LevelSpawner = FindSpawner();
-	if (!LevelSpawner)
-	{
-		return;
-	}
-	UE_LOG(LogTankGame, Log, TEXT("Player tank destroyed, %s stops until the restart"), *LevelSpawner->GetName());
-	SpawnerStart = LevelSpawner->GetActorTransform();
-	if (UUserWidget* Hud = FindHud(LevelSpawner))
-	{
-		Hud->RemoveFromParent();
-	}
-	Spawner.Reset();
-	LevelSpawner->Destroy();
-	for (const TWeakObjectPtr<AActor>& Waiting : TArray<TWeakObjectPtr<AActor>>(Pending))
-	{
-		if (Waiting.IsValid())
-		{
-			Waiting->Destroy();
-		}
-	}
-	Pending.Reset();
-	bSpawnerStopped = true;
-}
-
-void UTankLevelSetupSubsystem::BringBackSpawner()
-{
-	const ATankArenaDirector* Director = ATankArenaDirector::GetDirector(GetWorld());
-	if (!bSpawnerStopped || !SpawnerClass || !Director || Director->GetPhase() == ETankArenaPhase::GameOver)
-	{
-		return;
-	}
-	bSpawnerStopped = false;
-	bWaveRunning = false;
-	AActor* Fresh = GetWorld()->SpawnActorDeferred<AActor>(SpawnerClass, SpawnerStart, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	if (!Fresh)
-	{
-		return;
-	}
-	for (const TPair<FName, FString>& Setting : SpawnerSettings)
-	{
-		if (const FProperty* Property = SpawnerClass->FindPropertyByName(Setting.Key))
-		{
-			Property->ImportText_InContainer(*Setting.Value, Fresh, Fresh, PPF_None);
-		}
-	}
-	Fresh->FinishSpawning(SpawnerStart);
-	Spawner = Fresh;
-	UE_LOG(LogTankGame, Log, TEXT("%s starts over from its first wave"), *Fresh->GetName());
-}
-
-bool UTankLevelSetupSubsystem::CanPace(const AActor* LevelSpawner) const
-{
-	const UClass* Class = LevelSpawner ? LevelSpawner->GetClass() : nullptr;
-	const UFunction* Event = Class ? Class->FindFunctionByName(SpawnerWaveOverEvent) : nullptr;
-	return Event && Event->ParmsSize == 0 && FindFProperty<FBoolProperty>(Class, SpawnerActiveProperty)
-		&& FindFProperty<FBoolProperty>(Class, SpawnerAllSentProperty) && Class->FindPropertyByName(SpawnerWaveProperty);
-}
-
-void UTankLevelSetupSubsystem::PaceSpawner()
-{
-	AActor* LevelSpawner = FindSpawner();
-	ATankArenaDirector* Director = ATankArenaDirector::GetDirector(GetWorld());
-	if (!Director || !CanPace(LevelSpawner) || !LevelSpawner->HasActorBegunPlay())
-	{
-		return;
-	}
-	const int32 Number = ReadIndex(LevelSpawner, SpawnerWaveProperty);
-	const bool bActive = ReadBool(LevelSpawner, SpawnerActiveProperty);
-	UUserWidget* Hud = FindHud(LevelSpawner);
-	if (bActive != bWaveRunning)
-	{
-		bWaveRunning = bActive;
-		if (bActive)
-		{
-			// The next wave waits for this one, so there is nothing to count down.
-			if (Hud)
-			{
-				WriteNumber(Hud, HudCountdownProperty, 0.0);
-			}
-			if (Director->HasExternalWaves())
-			{
-				Director->SetExternalWave(Number, 0.0f);
-			}
-		}
-	}
-	if (!bActive)
-	{
-		return;
-	}
-	// Its time limit would clear away enemies that are still fighting.
-	if (const FTimerHandle* Limit = FindTimer(LevelSpawner, SpawnerTimerProperty); Limit && Limit->IsValid())
-	{
-		GetWorld()->GetTimerManager().PauseTimer(*Limit);
-	}
-	if (!ReadBool(LevelSpawner, SpawnerAllSentProperty) || Pending.Num() > 0 || Swaps.Num() > 0)
-	{
-		return;
-	}
-	UE_LOG(LogTankGame, Log, TEXT("Wave %d of %s cleared"), Number, *LevelSpawner->GetName());
-	LevelSpawner->ProcessEvent(LevelSpawner->FindFunction(SpawnerWaveOverEvent), nullptr);
-	// The pause it makes before the next wave.
-	const int32 Next = ReadIndex(LevelSpawner, SpawnerWaveProperty);
-	const float Pause = FMath::Clamp(Next * 5.0f, 5.0f, 120.0f);
-	if (Hud)
-	{
-		WriteNumber(Hud, HudCountdownProperty, Pause);
-	}
-	if (Director->HasExternalWaves())
-	{
-		Director->SetExternalWave(Next, Pause);
-	}
-}
-
 void UTankLevelSetupSubsystem::ReadSpawnerWave()
 {
 	UWorld* World = GetWorld();
-	// Only for a spawner that does not call SetExternalWave itself.
+	// Only read, for the cockpit display; and only for a spawner that does not call SetExternalWave itself.
 	ATankArenaDirector* Director = FindSpawner() ? ATankArenaDirector::GetDirector(World) : nullptr;
 	if (Director && Director->HasExternalWaves() && !Director->HasWaveReports() && Spawner->GetClass()->FindPropertyByName(SpawnerWaveProperty))
 	{
@@ -686,7 +460,6 @@ void UTankLevelSetupSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
-	BringBackSpawner();
 	const ATankArenaDirector* Director = ATankArenaDirector::GetDirector(GetWorld());
 	const int32 MaxAtOnce = (Director ? Director : GetDefault<ATankArenaDirector>())->MaxSpawnerEnemies;
 	for (int32 Index = 0; Index < Pending.Num();)
@@ -709,12 +482,10 @@ void UTankLevelSetupSubsystem::Tick(float DeltaTime)
 		}
 		++Index;
 	}
-	PaceSpawner();
 	WaveTimer -= DeltaTime;
 	if (WaveTimer <= 0.0f && SpawnerClass)
 	{
 		WaveTimer = 1.0f;
-		BindPlayer();
 		ReadSpawnerWave();
 	}
 }

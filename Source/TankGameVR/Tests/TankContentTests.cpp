@@ -5,6 +5,7 @@
 
 #include "Tests/TankTestUtils.h"
 #include "Cockpit/CockpitJoystickComponent.h"
+#include "Cockpit/CockpitRadioComponent.h"
 #include "Cockpit/TankSeatComponent.h"
 #include "Combat/TankDamageTypes.h"
 #include "Combat/TankHealthComponent.h"
@@ -696,6 +697,7 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	UClass* DirectorClass = LoadBlueprintClass(TEXT("/Game/TankGame/Blueprints/Game/BP_TankArenaDirector"));
 	ATankArenaDirector* Director = Test.World->SpawnActorDeferred<ATankArenaDirector>(DirectorClass, FTransform::Identity);
 	Director->LostEnemyTimeout = 0.0f;
+	Director->bReloadLevelForLevelSpawner = false;
 	Director->FinishSpawning(FTransform::Identity);
 	AActor* Spawner = Test.World->SpawnActor<AActor>(SpawnerClass, FTransform(FVector(0, 0, 200)));
 
@@ -778,69 +780,169 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		UGameplayStatics::ApplyDamage(Enemy, 1000.0f, nullptr, nullptr, UTankDamageType_AP::StaticClass());
 	};
 
-	// One kill does not end the wave, and neither does his 30 s time limit.
+	auto Hold = [&Test, Player]()
+	{
+		AActor* Holder = Test.World->SpawnActor<AActor>();
+		USceneComponent* Hand = NewObject<USceneComponent>(Holder, TEXT("HandRight"));
+		Holder->SetRootComponent(Hand);
+		Hand->RegisterComponent();
+		Hand->SetWorldLocation(Player->GetRadio()->GetComponentLocation());
+		Player->GetRadio()->SetHeldByHand(Hand);
+		Test.Tick(0.05f);
+		Player->GetRadio()->ReleaseHand();
+		Holder->Destroy();
+		Test.Tick(0.05f);
+	};
+	// Kills whatever is out until his wave is over (more keep coming while some wait their turn).
+	auto ClearWave = [&]()
+	{
+		for (int32 Step = 0; Step < 120 && ReadBool(TEXT("WaveActive")); ++Step)
+		{
+			const TArray<ATankEnemy*> Now = Living();
+			TestTrue(TEXT("never more than the limit at once"), Now.Num() <= Director->MaxSpawnerEnemies);
+			for (ATankEnemy* Enemy : Now)
+			{
+				Kill(Enemy);
+			}
+			Test.Tick(0.5f);
+		}
+	};
+	auto WaitForEnemies = [&](float Seconds)
+	{
+		for (float Waited = 0.0f; Waited < Seconds && Living().Num() == 0; Waited += 0.1f)
+		{
+			Test.Tick(0.1f);
+		}
+		return Living().Num();
+	};
+
+	// One kill does not end the wave, and the radio does nothing while a wave runs.
 	if (!TestEqual(TEXT("wave 1 is as many cars as its budget buys"), Living().Num(), FMath::Min(FirstWaveCars, Director->MaxSpawnerEnemies)) || Living().Num() < 2)
 	{
 		return false;
 	}
 	Kill(Living()[0]);
-	for (int32 Step = 0; Step < 400; ++Step)
+	for (int32 Step = 0; Step < 20; ++Step)
 	{
 		Test.Tick(0.1f);
 	}
-	TestEqual(TEXT("still wave 1 with one car left"), ReadInt(TEXT("WaveCount")), 1);
-	TestEqual(TEXT("the other cars are still there"), Living().Num(), FMath::Min(FirstWaveCars, Director->MaxSpawnerEnemies) - 1);
-	for (int32 Number = 2; Number <= 4; ++Number)
-	{
-		for (int32 Step = 0; Step < 2500 && ReadInt(TEXT("WaveCount")) < Number; ++Step)
-		{
-			const TArray<ATankEnemy*> Now = Living();
-			TestTrue(TEXT("never more than the limit at once"), Now.Num() <= Director->MaxSpawnerEnemies);
-			// Slower than they come in, so the limit gets used.
-			if (Step % 100 == 99 && Now.Num() > 0)
-			{
-				Kill(Now[0]);
-			}
-			Test.Tick(0.1f);
-		}
-		TestEqual(TEXT("one wave further, none skipped"), ReadInt(TEXT("WaveCount")), Number);
-		// Ours no longer changes his budget: it is what his TotalForceCalculation gives.
-		const double Expected = ExpectedBudget(Number);
-		TestTrue(TEXT("the budget grows each wave"), ReadFloat(TEXT("TotalWaveForce")) > Budget);
-		if (Expected >= 0.0)
-		{
-			TestEqual(TEXT("budget is his own sum"), ReadFloat(TEXT("TotalWaveForce")), Expected, 0.01);
-		}
-		TestEqual(TEXT("field is clear between waves"), Living().Num(), 0);
-		TestTrue(TEXT("display counts down to the next wave"), Director->GetTimeToNextWave() > 0.0f);
-	}
+	TestTrue(TEXT("still wave 1 with cars left"), ReadBool(TEXT("WaveActive")) && ReadInt(TEXT("WaveCount")) == 1);
+	TestFalse(TEXT("not waiting for a next wave yet"), Player->IsWaitingForNextWave());
+	Hold();
+	TestTrue(TEXT("the radio does not touch a running wave"), ReadBool(TEXT("WaveActive")) && ReadInt(TEXT("WaveCount")) == 1);
 
-	// Our tank dies: no quitting, the match starts again from wave 1.
+	// His own OnEnemyDied ends the wave once all of its enemies are dead (before his time limit).
+	ClearWave();
+	TestFalse(TEXT("wave 1 is over once its enemies are dead"), ReadBool(TEXT("WaveActive")));
+	TestTrue(FString::Printf(TEXT("ended by the kills, not his time limit (%.0f s)"), Test.World->GetTimeSeconds()), Test.World->GetTimeSeconds() < 30.0);
+	TestEqual(TEXT("his WaveOver counted on"), ReadInt(TEXT("WaveCount")), 2);
+	TestEqual(TEXT("field is clear between waves"), Living().Num(), 0);
+	TestTrue(TEXT("the spawner waits for the next wave"), Player->IsWaitingForNextWave());
+	TestTrue(FString::Printf(TEXT("display counts down his rest (%.1f s)"), Director->GetTimeToNextWave()), Director->GetTimeToNextWave() > 0.0f);
+
+	// Picking up the radio starts wave 2 now.
+	Hold();
+	TestTrue(TEXT("radio started the next wave"), ReadBool(TEXT("WaveActive")));
+	TestFalse(TEXT("his rest timer is gone"), Player->IsWaitingForNextWave());
+	TestTrue(TEXT("wave 2 enemies arrive"), WaitForEnemies(15.0f) > 0);
+	const double Expected2 = ExpectedBudget(2);
+	TestTrue(TEXT("the budget grows each wave"), ReadFloat(TEXT("TotalWaveForce")) > Budget);
+	if (Expected2 >= 0.0)
+	{
+		TestEqual(TEXT("budget is his own sum"), ReadFloat(TEXT("TotalWaveForce")), Expected2, 0.01);
+	}
+	TestEqual(TEXT("director shows his wave"), Director->GetWave(), ReadInt(TEXT("WaveCount")));
+	ClearWave();
+	TestFalse(TEXT("wave 2 is over once its enemies are dead"), ReadBool(TEXT("WaveActive")));
+
+	// Without the radio his rest runs out and the next wave starts by itself.
+	TestTrue(TEXT("waiting again"), Player->IsWaitingForNextWave());
+	for (int32 Step = 0; Step < 400 && !ReadBool(TEXT("WaveActive")); ++Step)
+	{
+		Test.Tick(0.1f);
+	}
+	TestTrue(TEXT("his rest ran out and wave 3 started"), ReadBool(TEXT("WaveActive")));
+	TestTrue(TEXT("wave 3 enemies arrive after his rest"), WaitForEnemies(15.0f) > 0);
+
+	// Our tank dies: the tank tells his PlayerDeath, and nothing else touches his spawner.
 	const TWeakObjectPtr<AActor> OldSpawner = Spawner;
 	Player->GetHealth()->DamageMultipliers.Reset();
 	UGameplayStatics::ApplyDamage(Player, 100000.0f, nullptr, nullptr, UDamageType::StaticClass());
 	TestTrue(TEXT("player tank destroyed"), Player->GetHealth()->IsDead());
 	Player->GetHealth()->DamageMultipliers.Add(UDamageType::StaticClass(), 0.0f);
 	Test.Tick(0.2f);
-	TestFalse(TEXT("his spawner stopped"), OldSpawner.IsValid());
+	TestTrue(TEXT("his spawner is still there"), OldSpawner.IsValid());
+	TestFalse(TEXT("his PlayerDeath ran"), ReadBool(TEXT("PlayerAlive")) || ReadBool(TEXT("WaveActive")));
+	TestEqual(TEXT("his PlayerDeath cleared the field"), Living().Num(), 0);
 	TestTrue(TEXT("restart is announced"), Director->GetMessage().Contains(TEXT("RESTART")));
-	for (int32 Step = 0; Step < 200; ++Step)
+	Hold();
+	TestFalse(TEXT("the radio starts nothing after the death"), ReadBool(TEXT("WaveActive")));
+	return true;
+}
+
+/** Both player tanks tell the level's spawner the same two things, and only those. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankContentSpawnerHooksTest, "Tank.Content.TanksTellTheSpawnerOnlyTwoThings", TankTestFlags)
+bool FTankContentSpawnerHooksTest::RunTest(const FString& Parameters)
+{
+	UClass* SpawnerClass = LoadBlueprintClass(TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner"));
+	if (!TestNotNull(TEXT("Ugurkan's BP_EnemySpawner loads"), SpawnerClass))
 	{
+		return false;
+	}
+	for (const TCHAR* TankPath : { TEXT("/Game/TankGame/Blueprints/Tank/BP_PlayerTank"), TEXT("/Game/TankGame/Blueprints/Tank/BP_PlayerTankUgurkan") })
+	{
+		const FString Name = FPaths::GetBaseFilename(TankPath);
+		UClass* TankClass = LoadBlueprintClass(TankPath);
+		if (!TestNotNull(*FString::Printf(TEXT("%s loads"), *Name), TankClass))
+		{
+			continue;
+		}
+		FWorld Test;
+		ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(TankClass, FTransform(FVector(0, 0, 90)));
+		ATankArenaDirector* Director = Test.World->SpawnActorDeferred<ATankArenaDirector>(LoadBlueprintClass(TEXT("/Game/TankGame/Blueprints/Game/BP_TankArenaDirector")), FTransform::Identity);
+		Director->bReloadLevelForLevelSpawner = false;
+		Director->FinishSpawning(FTransform::Identity);
+		AActor* Spawner = Test.World->SpawnActor<AActor>(SpawnerClass, FTransform(FVector(0, 0, 200)));
+		auto ReadBool = [Spawner](const TCHAR* Property)
+		{
+			const FBoolProperty* Found = FindFProperty<FBoolProperty>(Spawner->GetClass(), Property);
+			return Found && Found->GetPropertyValue_InContainer(Spawner);
+		};
+		auto Hold = [&Test, Tank]()
+		{
+			AActor* Holder = Test.World->SpawnActor<AActor>();
+			USceneComponent* Hand = NewObject<USceneComponent>(Holder, TEXT("HandLeft"));
+			Holder->SetRootComponent(Hand);
+			Hand->RegisterComponent();
+			Hand->SetWorldLocation(Tank->GetRadio()->GetComponentLocation());
+			Tank->GetRadio()->SetHeldByHand(Hand);
+			Test.Tick(0.05f);
+			Tank->GetRadio()->ReleaseHand();
+			Holder->Destroy();
+			Test.Tick(0.05f);
+		};
+		for (int32 Step = 0; Step < 40; ++Step)
+		{
+			Test.Tick(0.1f);
+		}
+		TestEqual(*FString::Printf(TEXT("%s finds the spawner"), *Name), Tank->GetWaveSpawner(), Spawner);
+		TestTrue(*FString::Printf(TEXT("%s: his wave 1 runs"), *Name), ReadBool(TEXT("WaveActive")));
+		TestFalse(*FString::Printf(TEXT("%s: no rest during a wave"), *Name), Tank->IsWaitingForNextWave() || Tank->CallNextWave());
+
+		// His wave ends (as his own WaveOver ends it), the tank waits for the radio.
+		Spawner->ProcessEvent(Spawner->FindFunction(TEXT("WaveOver")), nullptr);
 		Test.Tick(0.1f);
-	}
-	TestFalse(TEXT("the tank is whole again"), Player->GetHealth()->IsDead());
-	Spawner = nullptr;
-	int32 Spawners = 0;
-	for (TActorIterator<AActor> It(Test.World, SpawnerClass); It; ++It)
-	{
-		Spawner = *It;
-		++Spawners;
-	}
-	if (TestEqual(TEXT("one fresh spawner"), Spawners, 1))
-	{
-		TestEqual(TEXT("back at wave 1"), ReadInt(TEXT("WaveCount")), 1);
-		TestEqual(TEXT("with the first budget"), ReadFloat(TEXT("TotalWaveForce")), Budget);
-		TestTrue(TEXT("and enemies are coming"), Living().Num() > 0);
+		TestTrue(*FString::Printf(TEXT("%s: rest after WaveOver"), *Name), !ReadBool(TEXT("WaveActive")) && Tank->IsWaitingForNextWave());
+		TestTrue(*FString::Printf(TEXT("%s: seconds to the next wave"), *Name), Tank->GetSecondsToNextWave() > 0.0f);
+		Hold();
+		TestTrue(*FString::Printf(TEXT("%s: picking up the radio starts the next wave"), *Name), ReadBool(TEXT("WaveActive")) && !Tank->IsWaitingForNextWave());
+
+		// The tank is destroyed: his PlayerDeath.
+		UGameplayStatics::ApplyDamage(Tank, 100000.0f, nullptr, nullptr, UDamageType::StaticClass());
+		Test.Tick(0.1f);
+		TestTrue(*FString::Printf(TEXT("%s destroyed"), *Name), Tank->GetHealth()->IsDead());
+		TestFalse(*FString::Printf(TEXT("%s: his PlayerDeath ran"), *Name), ReadBool(TEXT("PlayerAlive")) || ReadBool(TEXT("WaveActive")));
+		TestTrue(*FString::Printf(TEXT("%s: his spawner is left in place"), *Name), IsValid(Spawner));
 	}
 	return true;
 }

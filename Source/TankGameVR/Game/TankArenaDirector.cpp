@@ -13,6 +13,7 @@
 #include "Components/BillboardComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "HAL/IConsoleManager.h"
 #include "NavigationSystem.h"
 
@@ -142,6 +143,12 @@ void ATankArenaDirector::SetExternalWave(int32 Number, float SecondsToNextWave)
 
 float ATankArenaDirector::GetTimeToNextWave() const
 {
+	if (bExternalWaves && !bWaveReports)
+	{
+		// Read from the level's spawner through the tank: its rest after WaveOver.
+		const ATankVehicle* Tank = Player.Get();
+		return Tank ? Tank->GetSecondsToNextWave() : -1.0f;
+	}
 	if (bExternalWaves)
 	{
 		return ExternalNextWaveTime >= 0.0 && GetWorld() ? FMath::Max(0.0f, static_cast<float>(ExternalNextWaveTime - GetWorld()->GetTimeSeconds())) : -1.0f;
@@ -204,6 +211,13 @@ void ATankArenaDirector::ClearEnemies()
 
 void ATankArenaDirector::RestartGame()
 {
+	if (bExternalWaves && bReloadLevelForLevelSpawner && GetWorld())
+	{
+		const FString Level = UGameplayStatics::GetCurrentLevelName(this, true);
+		UE_LOG(LogTankGame, Log, TEXT("Arena restarted: opening %s again for its spawner"), *Level);
+		UGameplayStatics::OpenLevel(this, FName(*Level));
+		return;
+	}
 	ClearEnemies();
 	if (ATankVehicle* Tank = Player.Get())
 	{

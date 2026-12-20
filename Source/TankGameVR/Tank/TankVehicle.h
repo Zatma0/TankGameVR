@@ -15,6 +15,7 @@ class UCockpitFireComponent;
 class UCockpitSmokeLauncherComponent;
 class UCockpitRadioComponent;
 class UCockpitCableJoltComponent;
+class UCockpitGrabbableComponent;
 class UCableComponent;
 class UTankDamageReactionComponent;
 class UTankHealthComponent;
@@ -190,6 +191,42 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tank|Input")
 	void SetFallbackInputs(FVector2D Drive, FVector2D Aim);
 
+	/**
+	 * The level's wave spawner (Ugurkan's BP_EnemySpawner). The tank tells it only two things: picking up the radio
+	 * handset after its WaveOver starts the next wave (NextWaveEvent), and the tank being destroyed (PlayerDeathEvent).
+	 * Everything else about the waves is up to the spawner.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	TSoftClassPtr<AActor> WaveSpawnerClass;
+
+	/** Spawner event that skips the rest between waves and starts the next one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	FName NextWaveEvent = TEXT("StartNextWave");
+
+	/** Spawner timer handle that runs from its WaveOver until the next wave starts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	FName NextWaveTimerVariable = TEXT("NextWaveDelayTimer");
+
+	/** Spawner event for the tank being destroyed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	FName PlayerDeathEvent = TEXT("PlayerDeath");
+
+	/** The level's spawner, if it has one. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
+	AActor* GetWaveSpawner() const;
+
+	/** The spawner had its WaveOver and waits for the next wave. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
+	bool IsWaitingForNextWave() const;
+
+	/** Seconds until the spawner starts the next wave by itself, -1 when it is not waiting. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
+	float GetSecondsToNextWave() const;
+
+	/** What picking up the radio does between waves: the spawner's next wave starts now. False if it is not waiting. */
+	UFUNCTION(BlueprintCallable, Category = "Tank|Waves")
+	bool CallNextWave();
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -198,6 +235,12 @@ protected:
 
 	UFUNCTION()
 	void HandleBoarded(APawn* Pawn);
+
+	UFUNCTION()
+	void HandleRadioGrabbed(UCockpitGrabbableComponent* Grabbable);
+
+	UFUNCTION()
+	void HandleTankDied(UTankHealthComponent* HealthComponent, AActor* Killer);
 
 	UFUNCTION()
 	void ApplySettings();
@@ -307,6 +350,10 @@ protected:
 	TObjectPtr<UCameraComponent> OverviewCamera;
 
 private:
+	/** Calls an event without inputs on the spawner. False if it has no such event. */
+	bool CallSpawnerEvent(FName EventName) const;
+	const FTimerHandle* FindNextWaveTimer(AActor* LevelSpawner) const;
+
 	void OnDriveAction(const FInputActionValue& Value);
 	void OnDriveReleased(const FInputActionValue& Value);
 	void OnAimAction(const FInputActionValue& Value);

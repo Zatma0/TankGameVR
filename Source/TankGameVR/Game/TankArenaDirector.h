@@ -107,6 +107,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Level spawner", meta = (ClampMin = "1"))
 	int32 MaxSpawnerEnemies = 4;
 
+	/**
+	 * With a spawner of the level's own, a restart after game over opens the level again, so its spawner starts over
+	 * from its own first wave by itself. Off: only the tank and our enemies are reset (the spawner is left as it is).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Level spawner")
+	bool bReloadLevelForLevelSpawner = true;
+
 	/** The crew patches the tank up after each cleared wave. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Waves", meta = (ClampMin = "0.0"))
 	float RepairBetweenWaves = 35.0f;

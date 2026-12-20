@@ -9,7 +9,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlaceholderEnemyDied);
 
 /**
  * Stands in for another spawner's own enemy class in the automation tests: a type variable set on spawn and a
- * "died" event dispatcher, the two things UTankLevelSetupSubsystem needs from such a class.
+ * "died" event dispatcher that fires when it is destroyed, like Ugurkan's BP_EnemyBase.
  */
 UCLASS(NotPlaceable)
 class ATankPlaceholderEnemyStub : public AActor
@@ -43,5 +43,12 @@ protected:
 	{
 		Super::BeginPlay();
 		OnEnemyDied.AddDynamic(this, &ATankPlaceholderEnemyStub::CountDied);
+		OnDestroyed.AddDynamic(this, &ATankPlaceholderEnemyStub::FireDied);
+	}
+
+	UFUNCTION()
+	void FireDied(AActor* DestroyedActor)
+	{
+		OnEnemyDied.Broadcast();
 	}
 };

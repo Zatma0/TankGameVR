@@ -17,7 +17,7 @@ class UTankHealthComponent;
  * - A Blueprint spawner with its own placeholder enemies (Ugurkan's BP_EnemySpawner / BP_EnemyBase): every placeholder
  *   is swapped for the real enemy of that type. From its first enemy on that spawner decides when and what, and the
  *   director only tracks them. Until then (or if it never manages to spawn anything) the director runs its own waves.
- *   Its wave is over when every enemy of it is destroyed, and after a game over it starts again from the first wave.
+ *   The spawner's waves, timers, HUD and game over are its own: only its wave number is read, for the cockpit display.
  * Whatever the level already has is left alone. Tank.LevelSetup 0 switches all of it off.
  */
 UCLASS()
@@ -44,7 +44,8 @@ public:
 
 	/**
 	 * Actors of this class are placeholders to swap for real enemies. TypeProperty is a byte/enum on them
-	 * (0 tank, 1 armored car, 2 AT gun); DiedEvent is their event dispatcher that fires when ours is destroyed.
+	 * (0 tank, 1 armored car, 2 AT gun). When ours is killed the placeholder is destroyed; telling its spawner is up to
+	 * the placeholder itself (BP_EnemyBase fires its OnEnemyDied when destroyed). DiedEvent is kept for older callers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Tank|Level")
 	void SetPlaceholderEnemyClass(UClass* EnemyClass, FName TypeProperty = TEXT("SpawnedEnemyType"), FName DiedEvent = TEXT("OnEnemyDied"));
@@ -73,10 +74,6 @@ protected:
 	UFUNCTION()
 	void HandleActorDestroyed(AActor* Actor);
 
-	/** Our tank is gone: the level's spawner stops. A fresh one starts together with the director's restart. */
-	UFUNCTION()
-	void HandlePlayerDied(UTankHealthComponent* HealthComponent, AActor* Killer);
-
 private:
 	struct FSwap
 	{
@@ -89,13 +86,7 @@ private:
 	void Replace(AActor* Placeholder);
 	void ReadSpawnerWave();
 	void TakeOver(AActor* Placeholder);
-	bool CanPace(const AActor* LevelSpawner) const;
-	void PaceSpawner();
-	void RememberSpawnerSettings();
-	void StopSpawner();
-	void BringBackSpawner();
 	AActor* FindSpawner();
-	void BindPlayer();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UClass> PlaceholderClass;
@@ -110,7 +101,6 @@ private:
 	TSet<TWeakObjectPtr<const UPrimitiveComponent>> BlockedMeshes;
 	TArray<TWeakObjectPtr<AActor>> Pending;
 	TWeakObjectPtr<AActor> Spawner;
-	TWeakObjectPtr<UTankHealthComponent> PlayerHealth;
 	FDelegateHandle SpawnHandle;
 	FName PlaceholderTypeProperty = TEXT("SpawnedEnemyType");
 	FName PlaceholderDiedEvent = TEXT("OnEnemyDied");
@@ -118,10 +108,4 @@ private:
 	int32 Replaced = 0;
 	int32 Blockers = 0;
 	bool bSetUp = false;
-
-	// The level's spawner: where it stood, what was changed on it in the level, and whether its wave was running when we last looked.
-	FTransform SpawnerStart;
-	TMap<FName, FString> SpawnerSettings;
-	bool bWaveRunning = false;
-	bool bSpawnerStopped = false;
 };

@@ -24,6 +24,8 @@
 #include "TankGameVR.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
+#include "TimerManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/WidgetComponent.h"
 #include "EnhancedInputComponent.h"
@@ -195,6 +197,7 @@ ATankVehicle::ATankVehicle()
 	OverviewCamera->SetFieldOfView(80.0f);
 
 	OverviewHudClass = UTankStatusHudWidget::StaticClass();
+	WaveSpawnerClass = TSoftClassPtr<AActor>(FSoftObjectPath(TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner.BP_EnemySpawner_C")));
 }
 
 void ATankVehicle::BeginPlay()
@@ -211,6 +214,8 @@ void ATankVehicle::BeginPlay()
 	Targeting->AddTickPrerequisiteComponent(TankMovement);
 
 	Seat->OnBoarded.AddDynamic(this, &ATankVehicle::HandleBoarded);
+	Radio->OnGrabbed.AddDynamic(this, &ATankVehicle::HandleRadioGrabbed);
+	Health->OnDied.AddDynamic(this, &ATankVehicle::HandleTankDied);
 
 	bLeansByDesign = TankMovement->bTiltWithGround;
 	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(this))
@@ -225,6 +230,83 @@ void ATankVehicle::BeginPlay()
 		DisplayWidget->SetTargeting(Targeting);
 		DisplayWidget->SetBreech(Breech);
 		DisplayWidget->SetTank(this);
+	}
+}
+
+AActor* ATankVehicle::GetWaveSpawner() const
+{
+	UWorld* World = GetWorld();
+	const FSoftObjectPath& Path = WaveSpawnerClass.ToSoftObjectPath();
+	if (!World || Path.IsNull())
+	{
+		return nullptr;
+	}
+	// Only looked up, never loaded: the level that has one has already loaded its class.
+	UClass* Class = WaveSpawnerClass.Get();
+	if (!Class)
+	{
+		return nullptr;
+	}
+	for (TActorIterator<AActor> It(World, Class); It; ++It)
+	{
+		if (IsValid(*It))
+		{
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+const FTimerHandle* ATankVehicle::FindNextWaveTimer(AActor* LevelSpawner) const
+{
+	const FStructProperty* Property = LevelSpawner ? FindFProperty<FStructProperty>(LevelSpawner->GetClass(), NextWaveTimerVariable) : nullptr;
+	return Property && Property->Struct == FTimerHandle::StaticStruct() ? Property->ContainerPtrToValuePtr<FTimerHandle>(LevelSpawner) : nullptr;
+}
+
+bool ATankVehicle::IsWaitingForNextWave() const
+{
+	const FTimerHandle* Timer = FindNextWaveTimer(GetWaveSpawner());
+	return Timer && GetWorldTimerManager().TimerExists(*Timer);
+}
+
+float ATankVehicle::GetSecondsToNextWave() const
+{
+	const FTimerHandle* Timer = FindNextWaveTimer(GetWaveSpawner());
+	return Timer && GetWorldTimerManager().TimerExists(*Timer) ? GetWorldTimerManager().GetTimerRemaining(*Timer) : -1.0f;
+}
+
+bool ATankVehicle::CallSpawnerEvent(FName EventName) const
+{
+	AActor* LevelSpawner = GetWaveSpawner();
+	UFunction* Event = LevelSpawner && !EventName.IsNone() ? LevelSpawner->FindFunction(EventName) : nullptr;
+	if (!Event || Event->ParmsSize != 0)
+	{
+		return false;
+	}
+	LevelSpawner->ProcessEvent(Event, nullptr);
+	return true;
+}
+
+bool ATankVehicle::CallNextWave()
+{
+	if (IsDestroyed() || !IsWaitingForNextWave())
+	{
+		return false;
+	}
+	UE_LOG(LogTankGame, Log, TEXT("%s: radio picked up between waves, %s starts the next wave"), *GetName(), *GetNameSafe(GetWaveSpawner()));
+	return CallSpawnerEvent(NextWaveEvent);
+}
+
+void ATankVehicle::HandleRadioGrabbed(UCockpitGrabbableComponent* Grabbable)
+{
+	CallNextWave();
+}
+
+void ATankVehicle::HandleTankDied(UTankHealthComponent* HealthComponent, AActor* Killer)
+{
+	if (CallSpawnerEvent(PlayerDeathEvent))
+	{
+		UE_LOG(LogTankGame, Log, TEXT("%s destroyed: told %s (%s)"), *GetName(), *GetNameSafe(GetWaveSpawner()), *PlayerDeathEvent.ToString());
 	}
 }
 
