@@ -106,6 +106,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Smoke")
 	int32 GetCharges() const { return Charges; }
 
+	/** Loads all salvos at once (rest between waves). */
+	UFUNCTION(BlueprintCallable, Category = "Smoke")
+	void Refill() { Charges = MaxCharges; ReloadRemaining = 0.0f; }
+
 	/** 0..1 of the current reload. */
 	UFUNCTION(BlueprintPure, Category = "Smoke")
 	float GetReloadProgress() const;

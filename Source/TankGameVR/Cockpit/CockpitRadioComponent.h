@@ -84,6 +84,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	bool IsCalling() const { return bCalling; }
 
+	/** Ends a call nobody answered (its enemies are gone). */
+	UFUNCTION(BlueprintCallable, Category = "Radio")
+	void StopCalling() { SetRinging(false); }
+
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	bool IsAtEar() const { return bAtEar; }
 

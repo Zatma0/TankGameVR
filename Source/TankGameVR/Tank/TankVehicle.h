@@ -211,6 +211,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
 	FName PlayerDeathEvent = TEXT("PlayerDeath");
 
+	/** Spawner event that ends its wave. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	FName WaveOverEvent = TEXT("WaveOver");
+
+	/** Shortest rest between two waves. A longer one of the spawner's own stays as it is, 0 leaves its rest alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0", Units = "Seconds"))
+	float RestTime = 20.0f;
+
+	/** Hull the crew patches up over a whole rest, on top of the slow repair that always runs. Starting early costs the rest of it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0"))
+	float RestRepair = 35.0f;
+
 	/** The level's spawner, if it has one. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
 	AActor* GetWaveSpawner() const;
@@ -218,6 +230,10 @@ public:
 	/** The spawner had its WaveOver and waits for the next wave. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
 	bool IsWaitingForNextWave() const;
+
+	/** Display line for the rest between waves, empty during a wave. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
+	FString GetRestMessage() const;
 
 	/** Seconds until the spawner starts the next wave by itself, -1 when it is not waiting. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
@@ -353,6 +369,23 @@ private:
 	/** Calls an event without inputs on the spawner. False if it has no such event. */
 	bool CallSpawnerEvent(FName EventName) const;
 	const FTimerHandle* FindNextWaveTimer(AActor* LevelSpawner) const;
+
+	/** Runs the rest between two waves of the level's spawner: its length, the repairs and the countdown. */
+	void UpdateRest(float DeltaSeconds);
+	void BeginRest(AActor* LevelSpawner);
+	void EndRest();
+	/** Everything the spawner's running wave sent is dead and nothing more will come. */
+	bool IsWaveCleared(const AActor* LevelSpawner) const;
+	/** The time on the spawner's own HUD: the limit of its next wave. */
+	double* FindHudTime(AActor* LevelSpawner) const;
+
+	bool bResting = false;
+	float RestLeft = 0.0f;
+	float RestLength = 0.0f;
+	/** Limit of the next wave, put back when it starts (the HUD shows the rest meanwhile). */
+	double NextWaveLimit = 0.0;
+	/** How long the wave has been empty without its spawner noticing. */
+	float ClearedTime = 0.0f;
 
 	void OnDriveAction(const FInputActionValue& Value);
 	void OnDriveReleased(const FInputActionValue& Value);

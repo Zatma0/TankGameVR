@@ -271,6 +271,10 @@ bool ATankVehicle::IsWaitingForNextWave() const
 
 float ATankVehicle::GetSecondsToNextWave() const
 {
+	if (bResting)
+	{
+		return FMath::Max(0.0f, RestLeft);
+	}
 	const FTimerHandle* Timer = FindNextWaveTimer(GetWaveSpawner());
 	return Timer && GetWorldTimerManager().TimerExists(*Timer) ? GetWorldTimerManager().GetTimerRemaining(*Timer) : -1.0f;
 }
@@ -294,7 +298,141 @@ bool ATankVehicle::CallNextWave()
 		return false;
 	}
 	UE_LOG(LogTankGame, Log, TEXT("%s: radio picked up between waves, %s starts the next wave"), *GetName(), *GetNameSafe(GetWaveSpawner()));
+	EndRest();
 	return CallSpawnerEvent(NextWaveEvent);
+}
+
+bool ATankVehicle::IsWaveCleared(const AActor* LevelSpawner) const
+{
+	if (!LevelSpawner)
+	{
+		return false;
+	}
+	const UClass* Class = LevelSpawner->GetClass();
+	const FBoolProperty* Active = FindFProperty<FBoolProperty>(Class, TEXT("WaveActive"));
+	const FBoolProperty* AllSent = FindFProperty<FBoolProperty>(Class, TEXT("SpawnOver"));
+	const FArrayProperty* List = FindFProperty<FArrayProperty>(Class, TEXT("EnemyList"));
+	const FObjectPropertyBase* Entry = List ? CastField<FObjectPropertyBase>(List->Inner) : nullptr;
+	if (!Active || !AllSent || !Entry || !Active->GetPropertyValue_InContainer(LevelSpawner) || !AllSent->GetPropertyValue_InContainer(LevelSpawner))
+	{
+		return false;
+	}
+	FScriptArrayHelper_InContainer Enemies(List, LevelSpawner);
+	for (int32 Index = 0; Index < Enemies.Num(); ++Index)
+	{
+		if (IsValid(Entry->GetObjectPropertyValue(Enemies.GetRawPtr(Index))))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+double* ATankVehicle::FindHudTime(AActor* LevelSpawner) const
+{
+	const FObjectPropertyBase* HudProperty = LevelSpawner ? FindFProperty<FObjectPropertyBase>(LevelSpawner->GetClass(), TEXT("WBP_Ref")) : nullptr;
+	UObject* Hud = HudProperty ? HudProperty->GetObjectPropertyValue_InContainer(LevelSpawner) : nullptr;
+	const FDoubleProperty* Time = IsValid(Hud) ? FindFProperty<FDoubleProperty>(Hud->GetClass(), TEXT("WBP_WaveTimer")) : nullptr;
+	return Time ? Time->ContainerPtrToValuePtr<double>(Hud) : nullptr;
+}
+
+void ATankVehicle::BeginRest(AActor* LevelSpawner)
+{
+	const FTimerHandle* Timer = FindNextWaveTimer(LevelSpawner);
+	bResting = true;
+	RestLength = FMath::Max(RestTime, GetWorldTimerManager().GetTimerRemaining(*Timer));
+	RestLeft = RestLength;
+	// We count the rest, its own timer only marks it (StartNextWave clears it).
+	FTimerHandle Paused = *Timer;
+	GetWorldTimerManager().PauseTimer(Paused);
+	// The HUD time is also the limit of the next wave and would run down during the rest.
+	const double* HudTime = FindHudTime(LevelSpawner);
+	NextWaveLimit = HudTime ? *HudTime : 0.0;
+
+	for (UCockpitFireComponent* Fire : GetFireSpots())
+	{
+		if (Fire)
+		{
+			Fire->PutOut();
+		}
+	}
+	SmokeLauncher->Refill();
+	// A call left over from the wave would have the player pick up the handset and start the next wave by accident.
+	Radio->StopCalling();
+	UE_LOG(LogTankGame, Log, TEXT("%s: wave over, %.0f s rest"), *GetName(), RestLength);
+}
+
+void ATankVehicle::EndRest()
+{
+	if (!bResting)
+	{
+		return;
+	}
+	bResting = false;
+	if (double* HudTime = FindHudTime(GetWaveSpawner()))
+	{
+		*HudTime = NextWaveLimit;
+	}
+}
+
+void ATankVehicle::UpdateRest(float DeltaSeconds)
+{
+	// One tank per level talks to the spawner, the same one the director follows.
+	const TActorIterator<ATankVehicle> First(GetWorld());
+	if (RestTime <= 0.0f || !First || *First != this || IsDestroyed())
+	{
+		bResting = false;
+		return;
+	}
+	AActor* LevelSpawner = GetWaveSpawner();
+	if (!bResting)
+	{
+		// The spawner only looks for the end of its wave when an enemy dies. If the last one died just before it was done
+		// sending, nobody is left to end the wave and it would stand empty until the time limit.
+		ClearedTime = IsWaveCleared(LevelSpawner) ? ClearedTime + DeltaSeconds : 0.0f;
+		if (ClearedTime > 1.0f)
+		{
+			ClearedTime = 0.0f;
+			CallSpawnerEvent(WaveOverEvent);
+		}
+		if (!IsWaitingForNextWave())
+		{
+			return;
+		}
+		BeginRest(LevelSpawner);
+	}
+	else if (!IsWaitingForNextWave())
+	{
+		// Somebody else started the wave.
+		EndRest();
+		return;
+	}
+
+	RestLeft -= DeltaSeconds;
+	Health->Heal(RestRepair * DeltaSeconds / RestLength);
+	if (RestLeft <= 0.0f)
+	{
+		EndRest();
+		CallSpawnerEvent(NextWaveEvent);
+	}
+	else if (double* HudTime = FindHudTime(LevelSpawner))
+	{
+		*HudTime = RestLeft;
+	}
+}
+
+FString ATankVehicle::GetRestMessage() const
+{
+	if (!bResting)
+	{
+		return FString();
+	}
+	const int32 Seconds = FMath::CeilToInt(RestLeft);
+	if (RestLength - RestLeft < 4.0f)
+	{
+		return Health->GetHealthFraction() < 1.0f ? TEXT("WAVE CLEAR - CREW REPAIRS") : TEXT("WAVE CLEAR");
+	}
+	return FString::Printf(TEXT("NEXT WAVE IN %d - RADIO: START NOW"), Seconds);
 }
 
 void ATankVehicle::HandleRadioGrabbed(UCockpitGrabbableComponent* Grabbable)
@@ -609,4 +747,5 @@ void ATankVehicle::Tick(float DeltaSeconds)
 
 	TankMovement->SetDriveInput(Drive);
 	Targeting->SetAimInput(Aim);
+	UpdateRest(DeltaSeconds);
 }

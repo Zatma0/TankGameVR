@@ -247,13 +247,20 @@ goes too (his `WaveOver` clears the field that way).
   director only spawns the vehicle, keeps score and handles game over and restart. The cockpit display reads his
   `WaveCount` and, between waves, the time left on his `NextWaveDelayTimer`. A spawner can also report itself with
   `SetExternalWave(Number, SecondsToNextWave)`.
-- **The tank tells his spawner two things, nothing else** (`ATankVehicle`, so `BP_PlayerTank` and
+- **The tank tells his spawner three things** (`ATankVehicle`, so `BP_PlayerTank` and
   `BP_PlayerTankUgurkan` alike; names under *Tank > Waves* in their details):
   - Picking up the radio handset while his spawner waits after `WaveOver` (its `NextWaveDelayTimer` runs) calls his
     `StartNextWave`. During a wave, before the first one and after a death it does nothing.
   - The tank being destroyed calls his `PlayerDeath`.
   His waves, wave end (his `BP_EnemySpawner_AutoGenFunc` / time limit), rest timer and HUD (`WBP_TankGameHUD`,
-  `WBP_WaveTimer`) are all his own; no C++ writes to his spawner.
+  `WBP_WaveTimer`) are all his own.
+  - All enemies of a wave dead for a second while his wave still runs calls his `WaveOver`. His own check only runs
+    when an enemy dies, so a last one killed just before `SpawnOver` left the wave empty until its time limit.
+- **Rest between waves** (`ATankVehicle::UpdateRest`): at least `RestTime` (20 s), or his own `NextWaveDelayTimer` when
+  that is longer. Over a whole rest the crew patches up `RestRepair` (35) on top of the usual slow repair, cockpit fires
+  go out and the smoke launchers are full again. The display counts down; the radio starts the wave early and gives up
+  the remaining repair. His HUD (`WBP_Ref` > `WBP_WaveTimer`) shows the rest too and gets the full wave limit back when
+  the wave starts. `RestTime` 0 leaves everything to his spawner.
 - How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
   `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. The budget is
   his own sum in `TotalForceCalculation` (`ForceBase`, `LinearModifier`, `ForceCurve`, `ForceCurveExponent`); ours

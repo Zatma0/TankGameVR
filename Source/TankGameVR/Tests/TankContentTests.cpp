@@ -880,8 +880,8 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-/** Both player tanks tell the level's spawner the same two things, and only those. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankContentSpawnerHooksTest, "Tank.Content.TanksTellTheSpawnerOnlyTwoThings", TankTestFlags)
+/** Both player tanks tell the level's spawner the same things and give the player a rest between waves. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankContentSpawnerHooksTest, "Tank.Content.TanksTalkToTheSpawner", TankTestFlags)
 bool FTankContentSpawnerHooksTest::RunTest(const FString& Parameters)
 {
 	UClass* SpawnerClass = LoadBlueprintClass(TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner"));
@@ -901,6 +901,8 @@ bool FTankContentSpawnerHooksTest::RunTest(const FString& Parameters)
 		ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(TankClass, FTransform(FVector(0, 0, 90)));
 		ATankArenaDirector* Director = Test.World->SpawnActorDeferred<ATankArenaDirector>(LoadBlueprintClass(TEXT("/Game/TankGame/Blueprints/Game/BP_TankArenaDirector")), FTransform::Identity);
 		Director->bReloadLevelForLevelSpawner = false;
+		// As in the level: his spawner sends the enemies, the director none of its own.
+		Director->SetExternalWaves(true);
 		Director->FinishSpawning(FTransform::Identity);
 		AActor* Spawner = Test.World->SpawnActor<AActor>(SpawnerClass, FTransform(FVector(0, 0, 200)));
 		auto ReadBool = [Spawner](const TCHAR* Property)
@@ -936,6 +938,41 @@ bool FTankContentSpawnerHooksTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s: seconds to the next wave"), *Name), Tank->GetSecondsToNextWave() > 0.0f);
 		Hold();
 		TestTrue(*FString::Printf(TEXT("%s: picking up the radio starts the next wave"), *Name), ReadBool(TEXT("WaveActive")) && !Tank->IsWaitingForNextWave());
+		TestTrue(*FString::Printf(TEXT("%s: no rest message in a wave"), *Name), Tank->GetRestMessage().IsEmpty());
+
+		// A whole rest: long enough, repairs, fires out, smoke loaded, then the wave starts by itself with its full limit.
+		UGameplayStatics::ApplyDamage(Tank, Tank->GetHealth()->MaxHealth * 0.9f, nullptr, nullptr, UDamageType::StaticClass());
+		const float Hurt = Tank->GetHealth()->GetHealth();
+		Tank->GetFireSpots()[0]->Ignite(0.5f);
+		Tank->GetSmokeLauncher()->Launch();
+		Spawner->ProcessEvent(Spawner->FindFunction(TEXT("WaveOver")), nullptr);
+		Test.Tick(0.1f);
+		TestTrue(*FString::Printf(TEXT("%s: rest is at least %.0f s (%.1f)"), *Name, Tank->RestTime, Tank->GetSecondsToNextWave()), Tank->GetSecondsToNextWave() > Tank->RestTime - 0.5f);
+		TestFalse(*FString::Printf(TEXT("%s: fire is out"), *Name), Tank->GetFireSpots()[0]->IsBurning());
+		TestEqual(*FString::Printf(TEXT("%s: smoke is loaded"), *Name), Tank->GetSmokeLauncher()->GetCharges(), Tank->GetSmokeLauncher()->MaxCharges);
+		TestTrue(*FString::Printf(TEXT("%s: display tells the rest (%s)"), *Name, *Director->GetMessage()), Director->GetMessage().StartsWith(TEXT("WAVE CLEAR")));
+		float Rested = 0.1f;
+		for (; Rested < 60.0f && !ReadBool(TEXT("WaveActive")); Rested += 0.1f)
+		{
+			Test.Tick(0.1f);
+		}
+		TestTrue(*FString::Printf(TEXT("%s: the next wave came by itself after the rest (%.1f s)"), *Name, Rested), FMath::IsNearlyEqual(Rested, FMath::Max(Tank->RestTime, 15.0f), 1.0f));
+		TestTrue(*FString::Printf(TEXT("%s: the crew repaired the hull (%.0f to %.0f)"), *Name, Hurt, Tank->GetHealth()->GetHealth()), Tank->GetHealth()->GetHealth() >= Hurt + Tank->RestRepair * 0.95f);
+
+		// Every enemy is gone but nobody told the spawner: the tank ends the wave instead of waiting for the limit.
+		if (FBoolProperty* Sent = FindFProperty<FBoolProperty>(Spawner->GetClass(), TEXT("SpawnOver")))
+		{
+			Sent->SetPropertyValue_InContainer(Spawner, true);
+		}
+		if (const FArrayProperty* List = FindFProperty<FArrayProperty>(Spawner->GetClass(), TEXT("EnemyList")))
+		{
+			FScriptArrayHelper_InContainer(List, Spawner).EmptyValues();
+		}
+		for (int32 Step = 0; Step < 15; ++Step)
+		{
+			Test.Tick(0.1f);
+		}
+		TestTrue(*FString::Printf(TEXT("%s: an empty wave ends"), *Name), !ReadBool(TEXT("WaveActive")) && Tank->IsWaitingForNextWave());
 
 		// The tank is destroyed: his PlayerDeath.
 		UGameplayStatics::ApplyDamage(Tank, 100000.0f, nullptr, nullptr, UDamageType::StaticClass());

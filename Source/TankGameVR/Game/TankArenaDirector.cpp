@@ -508,7 +508,8 @@ FString ATankArenaDirector::GetMessage() const
 {
 	if (bExternalWaves && Phase == ETankArenaPhase::Fighting)
 	{
-		return FString();
+		const ATankVehicle* Tank = Player.Get();
+		return Tank ? Tank->GetRestMessage() : FString();
 	}
 	const int32 Left = FMath::Max(0, FMath::CeilToInt(PhaseDuration - PhaseTime));
 	switch (Phase)
@@ -557,8 +558,11 @@ FString ATankArenaDirector::GetStatusLine() const
 	const float Next = bExternalWaves ? GetTimeToNextWave() : -1.0f;
 	if (Next >= 0.0f)
 	{
+		// Short enough to fit next to the aim assist line.
 		const int32 Seconds = FMath::CeilToInt(Next);
-		return FString::Printf(TEXT("WAVE %d  NEXT %d:%02d  ENEMY %d  SCORE %d"), Wave, Seconds / 60, Seconds % 60, GetEnemiesLeft(), Score);
+		const int32 Left = GetEnemiesLeft();
+		const FString Enemy = Left > 0 ? FString::Printf(TEXT("ENEMY %d"), Left) : FString::Printf(TEXT("SCORE %d"), Score);
+		return FString::Printf(TEXT("WAVE %d  NEXT %d:%02d  %s"), Wave, Seconds / 60, Seconds % 60, *Enemy);
 	}
 	return FString::Printf(TEXT("WAVE %d  ENEMY %d  SCORE %d"), Wave, GetEnemiesLeft(), Score);
 }
