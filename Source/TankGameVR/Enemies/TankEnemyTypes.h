@@ -76,7 +76,7 @@ private:
 };
 
 /**
- * Anti-tank gun with a small crew. Moves to a firing spot, digs in (deploys), lays the gun on the player with a
+ * Small turretless tank destroyer with a long gun. Moves to a firing spot, digs in (deploys), lays the gun on the player with a
  * visible laser for a couple of seconds and fires one very hard shot. Moves after two shots or when hit.
  * Smoke or cover breaks the lay, and it has to start again.
  */

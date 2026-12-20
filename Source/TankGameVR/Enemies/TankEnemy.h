@@ -8,6 +8,7 @@
 class UBoxComponent;
 class UDataTable;
 class UEnemyDriveComponent;
+class UEnemyRunningGearComponent;
 class UEnemyWeaponComponent;
 class UTankEnemyAudioComponent;
 class UMaterialInterface;
@@ -172,6 +173,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
 	TObjectPtr<UEnemyDriveComponent> Drive;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
+	TObjectPtr<UEnemyRunningGearComponent> RunningGear;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
 	TObjectPtr<UTankEnemyAudioComponent> Sounds;

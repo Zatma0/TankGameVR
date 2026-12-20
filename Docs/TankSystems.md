@@ -148,7 +148,7 @@ out the case stub (modern rounds have a combustible case, only the stub is left)
   falling off to 0 at `HESplashRadius` 4.5 m) and **burning ground** where it lands.
 - **Burning ground** (`ATankGroundFire`, `HEGroundFireClass` on the cannon): a 3 m patch that burns for 10 s. Every
   tank in it loses `DamagePerSecond` (4) HP per second, **our own tank too**; the display then blinks **BURNING
-  GROUND - DRIVE OUT!**. Tank armour halves it, an AT gun crew takes one and a half times as much. Use it to hurt
+  GROUND - DRIVE OUT!**. Tank armour halves it, the AT vehicle takes one and a half times as much. Use it to hurt
   what stands still or to block a path. A second HE into the same spot keeps the fire going.
 - The display tells the player what the rounds do: with a target locked the gun line adds **GOOD VS TANK** (green)
   or **WEAK VS TANK** (red) for the loaded round, and after each shot it reports the result for a moment, e.g.
@@ -158,7 +158,7 @@ The breech remembers which round went in (`GetLoadedRoundType`). Pick the round 
 
 | | Tank | Armored car | AT gun |
 |---|---|---|---|
-| AP | x1.0 (2 hits) | x0.6 (2 hits, goes through) | x0.5 (3 hits, through the shield) |
+| AP | x1.0 (2 hits) | x0.6 (2 hits, goes through) | x0.5 (3 hits, thick front) |
 | HE | x0.5 (4 hits) | x1.5 (1 hit) | x1.5 (1 hit) |
 
 ## Enemies
@@ -167,10 +167,14 @@ Three types, matching Ugurkan's `E_EnemyTypes` and `DT_EnemyFeatures`. Shared C+
 (`Source/TankGameVR/Enemies`), behaviour in `ATankEnemy_Tank`, `ATankEnemy_ArmoredCar`, `ATankEnemy_AntiTank`, meshes
 in `BP_Enemy_Tank`, `BP_Enemy_ArmoredCar`, `BP_Enemy_AntiTank`.
 
+- **Models** (`Models/Enemies`): battle tank, 6x6 armored car and a small turretless tank destroyer for the anti-tank
+  type. Hull, turret, gun, wheels and tracks are separate meshes with one shared material, `M_EnemyVehicle`.
+  `UEnemyRunningGearComponent` rolls every mesh tagged `Wheel` and moves the links of meshes tagged `Track`
+  (`LinkPitch` = length of one link). The material's `Burnt` value blackens the wreck.
 - **Stats from the table.** At BeginPlay each enemy reads its row (`Tank_Row`, `ArmoredCar_Row`, `AntiTank_Row`, or
   `StatsRow`): `E_HP`, `E_Damage` (per shot; the car splits it over a 4-round burst), `E_Speed` in **km/h**, `E_Range`
   in **metres**. The range is where it likes to fight; it opens fire from `FireRangeScale` times further. If
-  `E_Model` is a real mesh (not an engine basic shape) it replaces the placeholder meshes. The table is only read,
+  `E_Model` is a real mesh (not an engine basic shape) it replaces our meshes. The table is only read,
   never changed.
 - **Driving** (`UEnemyDriveComponent`): turns at a limited rate and never strafes, slows for sharp turns, tracked
   vehicles pivot, wheeled ones need speed to turn. Follows the ground (climbs up to `MaxStepHeight` 50 cm, leans at
@@ -451,7 +455,7 @@ materials (`Tools/TankSetup/09_blast_materials.py`), at most 17 parts each and 7
   particles later.
 - Enemy Blueprints: put the art under `HullCollision` (hull), `TurretPivot` (turret, turns) and `BarrelPivot` (gun,
   elevates). Keep `Muzzle` at the barrel tip, `MuzzleFlash`, `AimLaser` (AT gun) and the `WreckFire*` parts. Or set a
-  real mesh in `E_Model` of the table and it is used instead of the placeholders.
+  real mesh in `E_Model` of the table and it is used instead.
 - Sounds: see **Sound** above; every slot can be swapped for another sound or a Sound Cue.
 
 ### What a final tank model has to match

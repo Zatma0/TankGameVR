@@ -3,6 +3,7 @@
 #include "Audio/TankEnemyAudioComponent.h"
 #include "Combat/TankHealthComponent.h"
 #include "Enemies/EnemyDriveComponent.h"
+#include "Enemies/EnemyRunningGearComponent.h"
 #include "Enemies/EnemyWeaponComponent.h"
 #include "Tank/TankVehicle.h"
 #include "Targeting/TargetableComponent.h"
@@ -75,6 +76,7 @@ ATankEnemy::ATankEnemy()
 	Drive = CreateDefaultSubobject<UEnemyDriveComponent>(TEXT("Drive"));
 	Sounds = CreateDefaultSubobject<UTankEnemyAudioComponent>(TEXT("Sounds"));
 	Drive->RideHeight = 70.0f;
+	RunningGear = CreateDefaultSubobject<UEnemyRunningGearComponent>(TEXT("RunningGear"));
 
 	Weapon = CreateDefaultSubobject<UEnemyWeaponComponent>(TEXT("Weapon"));
 	Weapon->FriendlyClass = ATankEnemy::StaticClass();
@@ -296,9 +298,16 @@ void ATankEnemy::BecomeWreck()
 		}
 		else if (UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Component); Mesh && Burnt)
 		{
+			// The vehicle material chars itself (custom primitive data 1) and keeps its own detail.
+			Mesh->SetCustomPrimitiveDataFloat(1, 1.0f);
 			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
 			{
-				Mesh->SetMaterial(Slot, Burnt);
+				const UMaterialInterface* Current = Mesh->GetMaterial(Slot);
+				float Value = 0.0f;
+				if (!Current || !Current->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Burnt")), Value))
+				{
+					Mesh->SetMaterial(Slot, Burnt);
+				}
 			}
 		}
 	}
