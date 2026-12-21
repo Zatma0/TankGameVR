@@ -249,18 +249,20 @@ goes too (his `WaveOver` clears the field that way).
   `SetExternalWave(Number, SecondsToNextWave)`.
 - **The tank tells his spawner three things** (`ATankVehicle`, so `BP_PlayerTank` and
   `BP_PlayerTankUgurkan` alike; names under *Tank > Waves* in their details):
-  - Picking up the radio handset while his spawner waits after `WaveOver` (its `NextWaveDelayTimer` runs) calls his
-    `StartNextWave`. During a wave, before the first one and after a death it does nothing.
+  - Picking up the radio handset (or the radio button, Q / D-pad right) while his spawner waits after `WaveOver` calls
+    his `StartNextWave`. During a wave, before the first one and after a death it does nothing.
   - The tank being destroyed calls his `PlayerDeath`.
   His waves, wave end (his `BP_EnemySpawner_AutoGenFunc` / time limit), rest timer and HUD (`WBP_TankGameHUD`,
   `WBP_WaveTimer`) are all his own.
   - All enemies of a wave dead for a second while his wave still runs calls his `WaveOver`. His own check only runs
     when an enemy dies, so a last one killed just before `SpawnOver` left the wave empty until its time limit.
-- **Rest between waves** (`ATankVehicle::UpdateRest`): at least `RestTime` (20 s), or his own `NextWaveDelayTimer` when
-  that is longer. Over a whole rest the crew patches up `RestRepair` (35) on top of the usual slow repair, cockpit fires
-  go out and the smoke launchers are full again. The display counts down; the radio starts the wave early and gives up
-  the remaining repair. His HUD (`WBP_Ref` > `WBP_WaveTimer`) shows the rest too and gets the full wave limit back when
-  the wave starts. `RestTime` 0 leaves everything to his spawner.
+- **Rest between waves** (`ATankVehicle::UpdateRest`): after a wave the next one only starts from the radio, there is
+  no countdown (his `NextWaveDelayTimer` is paused until then). Cockpit fires go out, the smoke launchers are full
+  again and over the first `RepairTime` (20 s) the crew patches up `RestRepair` (35) on top of the usual slow repair;
+  calling the next wave earlier gives up the rest of it. The display says `WAVE CLEAR` for `RingDelay` (4 s), then
+  `PICK UP THE RADIO: NEXT WAVE`, the status line `NEXT WAVE n - RADIO`, and the radio rings (15 s on, 10 s off) until
+  it is picked up. His HUD time (`WBP_Ref` > `WBP_WaveTimer`) holds the next wave's limit meanwhile.
+  `bNextWaveOnRadio` off leaves the rest to his own timer.
 - How his spawner picks (force based since Dec 3): each wave has a budget, `TotalWaveForce`, and
   `ForceBasedEnemyPicking` buys random enemies it can still afford until `RemainingWaveForce` runs out. The budget is
   his own sum in `TotalForceCalculation` (`ForceBase`, `LinearModifier`, `ForceCurve`, `ForceCurveExponent`); ours
@@ -339,7 +341,7 @@ A radio set hangs on the right wall, ahead of the extinguisher; its handset (`UC
   Over." Nobody hidden: "no contacts around you". A burst of static first, the voice `VoiceDelay` (0.25 s) later.
   The display shows the same line as a subtitle (`RADIO: CONTACT LEFT - ENEMY TANKS`).
 - **It rings** (and the display says `RADIO CALL - PICK UP THE HANDSET`) when enemies appear out of sight that have
-  not been reported yet. An unanswered call stops after `CallTimeout` (15 s) and tries again after
+  not been reported yet, and between waves to call the next one (see the rest between waves). An unanswered call stops after `CallTimeout` (15 s) and tries again after
   `TimeBetweenCalls` (10 s). Enemies already reported do not make it ring again.
 - Away from the ear the voice is only faint (`AwayVolume`); hanging up cuts it.
 - **The cord only stretches so far:** past `MaxCableReach` (100 cm from the set) the handset slips out of the hand

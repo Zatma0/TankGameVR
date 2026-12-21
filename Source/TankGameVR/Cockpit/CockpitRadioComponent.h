@@ -88,6 +88,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Radio")
 	void StopCalling() { SetRinging(false); }
 
+	/** Rings for CallTimeout unless it already rings or talks (the tank calls the crew back between waves). */
+	UFUNCTION(BlueprintCallable, Category = "Radio")
+	void StartCalling();
+
+	UFUNCTION(BlueprintPure, Category = "Radio")
+	float GetTimeSinceLastCall() const { return SinceLastCall; }
+
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	bool IsAtEar() const { return bAtEar; }
 

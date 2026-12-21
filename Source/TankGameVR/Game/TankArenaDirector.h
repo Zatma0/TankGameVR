@@ -172,6 +172,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Arena")
 	float GetTimeToNextWave() const;
 
+	/** The level's spawner finished a wave and the next one starts when the player picks up the radio. */
+	UFUNCTION(BlueprintPure, Category = "Arena")
+	bool IsWaitingForRadio() const;
+
 	/** Enemies of one type still fighting. */
 	UFUNCTION(BlueprintPure, Category = "Arena")
 	int32 CountEnemies(ETankEnemyType Type) const;

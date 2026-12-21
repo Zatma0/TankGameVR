@@ -83,7 +83,11 @@ void UTankWaveHudWidget::UpdateTexts()
 
 		const float Next = Director->GetTimeToNextWave();
 		bSoon = Next >= 0.0f && Next <= SoonTime;
-		if (Next >= 0.0f)
+		if (Director->IsWaitingForRadio())
+		{
+			TimerLine = TEXT("RADIO: NEXT WAVE");
+		}
+		else if (Next >= 0.0f)
 		{
 			const int32 Seconds = FMath::CeilToInt(Next);
 			TimerLine = FString::Printf(TEXT("NEXT WAVE %d:%02d"), Seconds / 60, Seconds % 60);

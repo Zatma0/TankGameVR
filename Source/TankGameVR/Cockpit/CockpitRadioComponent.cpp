@@ -177,6 +177,14 @@ void UCockpitRadioComponent::CheckForNewContacts()
 	}
 }
 
+void UCockpitRadioComponent::StartCalling()
+{
+	if (!bCalling && !IsTalking())
+	{
+		SetRinging(true);
+	}
+}
+
 void UCockpitRadioComponent::Answer()
 {
 	if (!IsTalking())

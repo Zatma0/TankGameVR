@@ -838,7 +838,8 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("his WaveOver counted on"), ReadInt(TEXT("WaveCount")), 2);
 	TestEqual(TEXT("field is clear between waves"), Living().Num(), 0);
 	TestTrue(TEXT("the spawner waits for the next wave"), Player->IsWaitingForNextWave());
-	TestTrue(FString::Printf(TEXT("display counts down his rest (%.1f s)"), Director->GetTimeToNextWave()), Director->GetTimeToNextWave() > 0.0f);
+	TestTrue(TEXT("the director waits for the radio"), Director->IsWaitingForRadio() && Director->GetTimeToNextWave() < 0.0f);
+	TestTrue(FString::Printf(TEXT("status line asks for the radio (%s)"), *Director->GetStatusLine()), Director->GetStatusLine().EndsWith(TEXT("RADIO")));
 
 	// Picking up the radio starts wave 2 now.
 	Hold();
@@ -855,14 +856,17 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	ClearWave();
 	TestFalse(TEXT("wave 2 is over once its enemies are dead"), ReadBool(TEXT("WaveActive")));
 
-	// Without the radio his rest runs out and the next wave starts by itself.
+	// Without the radio nothing comes, however long his own rest timer would have been.
 	TestTrue(TEXT("waiting again"), Player->IsWaitingForNextWave());
 	for (int32 Step = 0; Step < 400 && !ReadBool(TEXT("WaveActive")); ++Step)
 	{
 		Test.Tick(0.1f);
 	}
-	TestTrue(TEXT("his rest ran out and wave 3 started"), ReadBool(TEXT("WaveActive")));
-	TestTrue(TEXT("wave 3 enemies arrive after his rest"), WaitForEnemies(15.0f) > 0);
+	TestFalse(TEXT("no wave 3 without the radio"), ReadBool(TEXT("WaveActive")));
+	TestTrue(TEXT("still waiting for the radio after 40 s"), Player->IsWaitingForRadio());
+	Hold();
+	TestTrue(TEXT("radio started wave 3"), ReadBool(TEXT("WaveActive")));
+	TestTrue(TEXT("wave 3 enemies arrive"), WaitForEnemies(15.0f) > 0);
 
 	// Our tank dies: the tank tells his PlayerDeath, and nothing else touches his spawner.
 	const TWeakObjectPtr<AActor> OldSpawner = Spawner;
@@ -935,29 +939,35 @@ bool FTankContentSpawnerHooksTest::RunTest(const FString& Parameters)
 		Spawner->ProcessEvent(Spawner->FindFunction(TEXT("WaveOver")), nullptr);
 		Test.Tick(0.1f);
 		TestTrue(*FString::Printf(TEXT("%s: rest after WaveOver"), *Name), !ReadBool(TEXT("WaveActive")) && Tank->IsWaitingForNextWave());
-		TestTrue(*FString::Printf(TEXT("%s: seconds to the next wave"), *Name), Tank->GetSecondsToNextWave() > 0.0f);
+		TestTrue(*FString::Printf(TEXT("%s: waits for the radio, no countdown"), *Name), Tank->IsWaitingForRadio() && Tank->GetSecondsToNextWave() < 0.0f);
 		Hold();
 		TestTrue(*FString::Printf(TEXT("%s: picking up the radio starts the next wave"), *Name), ReadBool(TEXT("WaveActive")) && !Tank->IsWaitingForNextWave());
 		TestTrue(*FString::Printf(TEXT("%s: no rest message in a wave"), *Name), Tank->GetRestMessage().IsEmpty());
 
-		// A whole rest: long enough, repairs, fires out, smoke loaded, then the wave starts by itself with its full limit.
+		// A long rest: repairs, fires out, smoke loaded, the radio rings; the wave only starts from the radio, with its full limit.
 		UGameplayStatics::ApplyDamage(Tank, Tank->GetHealth()->MaxHealth * 0.9f, nullptr, nullptr, UDamageType::StaticClass());
 		const float Hurt = Tank->GetHealth()->GetHealth();
 		Tank->GetFireSpots()[0]->Ignite(0.5f);
 		Tank->GetSmokeLauncher()->Launch();
 		Spawner->ProcessEvent(Spawner->FindFunction(TEXT("WaveOver")), nullptr);
 		Test.Tick(0.1f);
-		TestTrue(*FString::Printf(TEXT("%s: rest is at least %.0f s (%.1f)"), *Name, Tank->RestTime, Tank->GetSecondsToNextWave()), Tank->GetSecondsToNextWave() > Tank->RestTime - 0.5f);
 		TestFalse(*FString::Printf(TEXT("%s: fire is out"), *Name), Tank->GetFireSpots()[0]->IsBurning());
 		TestEqual(*FString::Printf(TEXT("%s: smoke is loaded"), *Name), Tank->GetSmokeLauncher()->GetCharges(), Tank->GetSmokeLauncher()->MaxCharges);
 		TestTrue(*FString::Printf(TEXT("%s: display tells the rest (%s)"), *Name, *Director->GetMessage()), Director->GetMessage().StartsWith(TEXT("WAVE CLEAR")));
-		float Rested = 0.1f;
-		for (; Rested < 60.0f && !ReadBool(TEXT("WaveActive")); Rested += 0.1f)
+		TestFalse(*FString::Printf(TEXT("%s: quiet radio first"), *Name), Tank->GetRadio()->IsCalling());
+		bool bRang = false;
+		for (float Rested = 0.1f; Rested < 60.0f; Rested += 0.1f)
 		{
 			Test.Tick(0.1f);
+			bRang |= Tank->GetRadio()->IsCalling();
 		}
-		TestTrue(*FString::Printf(TEXT("%s: the next wave came by itself after the rest (%.1f s)"), *Name, Rested), FMath::IsNearlyEqual(Rested, FMath::Max(Tank->RestTime, 15.0f), 1.0f));
+		TestFalse(*FString::Printf(TEXT("%s: no wave by itself after a minute"), *Name), ReadBool(TEXT("WaveActive")));
+		TestTrue(*FString::Printf(TEXT("%s: the radio rang for the crew"), *Name), bRang);
+		TestEqual(*FString::Printf(TEXT("%s: display asks for the radio"), *Name), Director->GetMessage(), FString(TEXT("PICK UP THE RADIO: NEXT WAVE")));
 		TestTrue(*FString::Printf(TEXT("%s: the crew repaired the hull (%.0f to %.0f)"), *Name, Hurt, Tank->GetHealth()->GetHealth()), Tank->GetHealth()->GetHealth() >= Hurt + Tank->RestRepair * 0.95f);
+		Hold();
+		TestTrue(*FString::Printf(TEXT("%s: radio started the wave"), *Name), ReadBool(TEXT("WaveActive")) && !Tank->IsWaitingForRadio());
+		TestFalse(*FString::Printf(TEXT("%s: radio stops ringing"), *Name), Tank->GetRadio()->IsCalling());
 
 		// Every enemy is gone but nobody told the spawner: the tank ends the wave instead of waiting for the limit.
 		if (FBoolProperty* Sent = FindFProperty<FBoolProperty>(Spawner->GetClass(), TEXT("SpawnOver")))

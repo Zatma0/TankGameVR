@@ -215,13 +215,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
 	FName WaveOverEvent = TEXT("WaveOver");
 
-	/** Shortest rest between two waves. A longer one of the spawner's own stays as it is, 0 leaves its rest alone. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0", Units = "Seconds"))
-	float RestTime = 20.0f;
+	/** After a wave the next one waits until the radio is picked up. Off leaves the rest to the spawner's own timer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves")
+	bool bNextWaveOnRadio = true;
 
-	/** Hull the crew patches up over a whole rest, on top of the slow repair that always runs. Starting early costs the rest of it. */
+	/** How long the crew patches up the hull after a wave. Starting the next wave earlier costs the rest of the repair. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0", Units = "Seconds"))
+	float RepairTime = 20.0f;
+
+	/** Hull the crew patches up over RepairTime, on top of the slow repair that always runs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0"))
 	float RestRepair = 35.0f;
+
+	/** After a wave the radio stays quiet this long (WAVE CLEAR on the display), then rings until it is picked up. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Waves", meta = (ClampMin = "0.0", Units = "Seconds"))
+	float RingDelay = 4.0f;
 
 	/** The level's spawner, if it has one. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
@@ -231,11 +239,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
 	bool IsWaitingForNextWave() const;
 
+	/** The wave is over and the next one starts when the radio is picked up. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
+	bool IsWaitingForRadio() const { return bResting; }
+
 	/** Display line for the rest between waves, empty during a wave. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
 	FString GetRestMessage() const;
 
-	/** Seconds until the spawner starts the next wave by itself, -1 when it is not waiting. */
+	/** Seconds until the spawner starts the next wave by itself, -1 when it is not waiting or waits for the radio. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Waves")
 	float GetSecondsToNextWave() const;
 
@@ -380,9 +392,8 @@ private:
 	double* FindHudTime(AActor* LevelSpawner) const;
 
 	bool bResting = false;
-	float RestLeft = 0.0f;
-	float RestLength = 0.0f;
-	/** Limit of the next wave, put back when it starts (the HUD shows the rest meanwhile). */
+	float RestAge = 0.0f;
+	/** Limit of the next wave, held on his HUD during the rest (it would run down) and put back when the wave starts. */
 	double NextWaveLimit = 0.0;
 	/** How long the wave has been empty without its spawner noticing. */
 	float ClearedTime = 0.0f;

@@ -141,6 +141,12 @@ void ATankArenaDirector::SetExternalWave(int32 Number, float SecondsToNextWave)
 	ExternalNextWaveTime = SecondsToNextWave > 0.0f && GetWorld() ? GetWorld()->GetTimeSeconds() + SecondsToNextWave : -1.0;
 }
 
+bool ATankArenaDirector::IsWaitingForRadio() const
+{
+	const ATankVehicle* Tank = Player.Get();
+	return bExternalWaves && Tank && Tank->IsWaitingForRadio();
+}
+
 float ATankArenaDirector::GetTimeToNextWave() const
 {
 	if (bExternalWaves && !bWaveReports)
@@ -554,6 +560,10 @@ FString ATankArenaDirector::GetStatusLine() const
 	if (Wave == 0)
 	{
 		return FString::Printf(TEXT("SCORE %d"), Score);
+	}
+	if (IsWaitingForRadio())
+	{
+		return FString::Printf(TEXT("NEXT WAVE %d - RADIO"), Wave);
 	}
 	const float Next = bExternalWaves ? GetTimeToNextWave() : -1.0f;
 	if (Next >= 0.0f)

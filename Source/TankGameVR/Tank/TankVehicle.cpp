@@ -273,7 +273,7 @@ float ATankVehicle::GetSecondsToNextWave() const
 {
 	if (bResting)
 	{
-		return FMath::Max(0.0f, RestLeft);
+		return -1.0f;
 	}
 	const FTimerHandle* Timer = FindNextWaveTimer(GetWaveSpawner());
 	return Timer && GetWorldTimerManager().TimerExists(*Timer) ? GetWorldTimerManager().GetTimerRemaining(*Timer) : -1.0f;
@@ -340,9 +340,8 @@ void ATankVehicle::BeginRest(AActor* LevelSpawner)
 {
 	const FTimerHandle* Timer = FindNextWaveTimer(LevelSpawner);
 	bResting = true;
-	RestLength = FMath::Max(RestTime, GetWorldTimerManager().GetTimerRemaining(*Timer));
-	RestLeft = RestLength;
-	// We count the rest, its own timer only marks it (StartNextWave clears it).
+	RestAge = 0.0f;
+	// The next wave waits for the radio, his timer only marks the rest (StartNextWave clears it).
 	FTimerHandle Paused = *Timer;
 	GetWorldTimerManager().PauseTimer(Paused);
 	// The HUD time is also the limit of the next wave and would run down during the rest.
@@ -359,7 +358,7 @@ void ATankVehicle::BeginRest(AActor* LevelSpawner)
 	SmokeLauncher->Refill();
 	// A call left over from the wave would have the player pick up the handset and start the next wave by accident.
 	Radio->StopCalling();
-	UE_LOG(LogTankGame, Log, TEXT("%s: wave over, %.0f s rest"), *GetName(), RestLength);
+	UE_LOG(LogTankGame, Log, TEXT("%s: wave over, the next one waits for the radio"), *GetName());
 }
 
 void ATankVehicle::EndRest()
@@ -369,6 +368,7 @@ void ATankVehicle::EndRest()
 		return;
 	}
 	bResting = false;
+	Radio->StopCalling();
 	if (double* HudTime = FindHudTime(GetWaveSpawner()))
 	{
 		*HudTime = NextWaveLimit;
@@ -379,9 +379,9 @@ void ATankVehicle::UpdateRest(float DeltaSeconds)
 {
 	// One tank per level talks to the spawner, the same one the director follows.
 	const TActorIterator<ATankVehicle> First(GetWorld());
-	if (RestTime <= 0.0f || !First || *First != this || IsDestroyed())
+	if (!bNextWaveOnRadio || !First || *First != this || IsDestroyed())
 	{
-		bResting = false;
+		EndRest();
 		return;
 	}
 	AActor* LevelSpawner = GetWaveSpawner();
@@ -408,16 +408,20 @@ void ATankVehicle::UpdateRest(float DeltaSeconds)
 		return;
 	}
 
-	RestLeft -= DeltaSeconds;
-	Health->Heal(RestRepair * DeltaSeconds / RestLength);
-	if (RestLeft <= 0.0f)
+	const float Before = RestAge;
+	RestAge += DeltaSeconds;
+	if (Before < RepairTime)
 	{
-		EndRest();
-		CallSpawnerEvent(NextWaveEvent);
+		Health->Heal(RestRepair * (FMath::Min(RestAge, RepairTime) - Before) / RepairTime);
 	}
-	else if (double* HudTime = FindHudTime(LevelSpawner))
+	if (double* HudTime = FindHudTime(LevelSpawner))
 	{
-		*HudTime = RestLeft;
+		*HudTime = NextWaveLimit;
+	}
+	// The crew is called back: it rings for a while, then again after a pause, until somebody picks up.
+	if (RestAge >= RingDelay && !Radio->IsHeld() && Radio->GetTimeSinceLastCall() >= Radio->TimeBetweenCalls)
+	{
+		Radio->StartCalling();
 	}
 }
 
@@ -427,12 +431,11 @@ FString ATankVehicle::GetRestMessage() const
 	{
 		return FString();
 	}
-	const int32 Seconds = FMath::CeilToInt(RestLeft);
-	if (RestLength - RestLeft < 4.0f)
+	if (RestAge < RingDelay)
 	{
 		return Health->GetHealthFraction() < 1.0f ? TEXT("WAVE CLEAR - CREW REPAIRS") : TEXT("WAVE CLEAR");
 	}
-	return FString::Printf(TEXT("NEXT WAVE IN %d - RADIO: START NOW"), Seconds);
+	return TEXT("PICK UP THE RADIO: NEXT WAVE");
 }
 
 void ATankVehicle::HandleRadioGrabbed(UCockpitGrabbableComponent* Grabbable)
@@ -528,7 +531,8 @@ void ATankVehicle::OnExtinguish(const FInputActionValue& Value)
 
 void ATankVehicle::OnRadio(const FInputActionValue& Value)
 {
-	if (!IsDestroyed())
+	// Between waves the radio button calls the next wave, as picking up the handset does.
+	if (!IsDestroyed() && !CallNextWave())
 	{
 		Radio->Answer();
 	}
