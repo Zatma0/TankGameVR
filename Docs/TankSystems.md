@@ -33,7 +33,7 @@ UE 5.8.3, built on the VR Template (`BP_XRPawn` and its grab system are used as 
 | Drive: right/left = curve, forward/back = throttle/reverse | grip the **left (blue) stick** | left thumbstick | W A S D |
 | Aim: flick right/left = next target on that side (free aim with Aim Assist off) | grip the **right (orange) stick** | right thumbstick | arrow keys |
 | Pick a target by eye | look at an enemy for a moment (Aim Assist and Look to Lock on) | same, with the camera | same |
-| Aim Assist On/Off | VR menu (B / Menu) → **Aim Assist** | left stick click | T |
+| Aim Assist On/Off | VR menu (B / Menu) → **Aim Assist**, A (right), or the **ASSIST** button on the panel | left stick click | T |
 | Cockpit ↔ overview camera | X (Quest/PICO left), B (Index left) | gamepad Y | C |
 | Load the gun | grip a **round** in the rack (left of the seat), push it nose-first into the **breech**. Top two = AP (black tip), bottom two = HE (olive, yellow band) | X = AP, D-pad left = HE (auto) | R = AP, H = HE (auto) |
 | Fire | **trigger** (either hand) | RT | Space / F |
@@ -41,6 +41,7 @@ UE 5.8.3, built on the VR Template (`BP_XRPawn` and its grab system are used as 
 | Put out a fire | grip the **extinguisher** on the right wall, point it at the fire, hold that hand's **trigger** | D-pad down (auto) | G (auto: one press sprays 2.5 s, holding keeps spraying) |
 | Smoke a cigarette | grip the **cigarette** on the ashtray (dashboard, right), bring it to your mouth, then away | | |
 | Radio report | lift the **handset** off its hook on the right wall and hold it to your ear | D-pad right | Q |
+| Panel buttons (AP, HE, RADIO, ASSIST, LIGHT) | press with a fingertip, on the panel under the screen | | |
 
 A held cockpit stick wins over the thumbstick; otherwise the thumbstick moves the stick. While seated, `IMC_Tank`
 (priority 10) takes over the thumbsticks the template uses for teleport and snap turn.
@@ -360,6 +361,22 @@ Their `EndLocation` is in `CockpitRoot` space; move or delete them freely, or ad
 
 A hose on the extinguisher was left out on purpose: on a hand extinguisher the hose is short and rides in the same
 hand as the bottle, so a cable sim would barely show.
+
+## Cockpit buttons
+
+The level's player tank is Ugurkan's `BP_PlayerTankUgurkan` (his cockpit model). `Tools/TankSetup/10_cockpit_buttons.py`
+puts his loose buttons (`Ugurkan/Assets/TankAsset/butonlar`) on it; run it again after changing the levers.
+
+- `UCockpitButtonComponent` is a static mesh that sinks in (`Travel` along `PressAxis`) while it is pressed.
+- **Stick buttons** (`DriveTrigger`, `DriveButtonFront/Back`, `AimTrigger`, `AimButtonTop`) sit on the lever meshes and
+  only follow the controller key under the same finger (`MirrorKeys`): the triggers, left X (view), left Y (the VR
+  menu) and right A (aim assist). They read the key state, so they never take an input away from anyone.
+- **Panel buttons** under the screen: `ButtonAP` and `ButtonHE` load the gun like R/H, `ButtonRadio` does what Q does
+  (between waves it calls the next wave), `ButtonAssist` switches aim assist, `ButtonLight` the lamp over the seat.
+  A fingertip (`FingerOffset` in front of the controller) within `PressRadius` of the face presses once per touch.
+  A hand that is holding a lever, a round or the handset does not press anything, so driving does not hit the panel.
+- `OnPressed` fires after the action, for anything a Blueprint wants to add. New actions go in
+  `ATankVehicle::UseCockpitButton`.
 
 ## Cigarette
 

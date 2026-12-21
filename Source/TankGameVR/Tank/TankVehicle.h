@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Cockpit/CockpitButtonComponent.h"
 #include "TankVehicle.generated.h"
 
 class APawn;
@@ -254,6 +255,14 @@ public:
 	/** What picking up the radio does between waves: the spawner's next wave starts now. False if it is not waiting. */
 	UFUNCTION(BlueprintCallable, Category = "Tank|Waves")
 	bool CallNextWave();
+
+	/** A cockpit button was pressed: does what the same key does. */
+	UFUNCTION(BlueprintCallable, Category = "Tank|Cockpit")
+	void UseCockpitButton(ECockpitButtonAction Action);
+
+	/** The lamp over the seat on or off. */
+	UFUNCTION(BlueprintCallable, Category = "Tank|Cockpit")
+	void ToggleCockpitLight();
 
 	virtual void Tick(float DeltaSeconds) override;
 

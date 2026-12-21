@@ -27,6 +27,7 @@
 #include "EngineUtils.h"
 #include "TimerManager.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/WidgetComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -663,6 +664,36 @@ void ATankVehicle::HandleBoarded(APawn* Pawn)
 void ATankVehicle::OnToggleView(const FInputActionValue& Value)
 {
 	ToggleOverviewView();
+}
+
+void ATankVehicle::UseCockpitButton(ECockpitButtonAction Action)
+{
+	const FInputActionValue None;
+	switch (Action)
+	{
+	case ECockpitButtonAction::LoadAP: OnAutoLoad(None); break;
+	case ECockpitButtonAction::LoadHE: OnLoadHE(None); break;
+	case ECockpitButtonAction::ToggleAimAssist: OnToggleAimAssist(None); break;
+	case ECockpitButtonAction::Radio: OnRadio(None); break;
+	case ECockpitButtonAction::Smoke: OnSmoke(None); break;
+	case ECockpitButtonAction::ToggleView: OnToggleView(None); break;
+	case ECockpitButtonAction::CockpitLight: ToggleCockpitLight(); break;
+	case ECockpitButtonAction::Fire: Fire(); break;
+	default: break;
+	}
+}
+
+void ATankVehicle::ToggleCockpitLight()
+{
+	TArray<UPointLightComponent*> Lights;
+	GetComponents(Lights);
+	for (UPointLightComponent* Light : Lights)
+	{
+		if (Light->GetFName() == TEXT("CockpitLight"))
+		{
+			Light->SetVisibility(!Light->IsVisible());
+		}
+	}
 }
 
 void ATankVehicle::SetOverviewView(bool bEnable)
