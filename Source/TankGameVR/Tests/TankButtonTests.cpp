@@ -10,6 +10,8 @@
 #include "Targeting/TankTargetingComponent.h"
 #include "Weapons/TankBreechComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 
 using namespace TankTests;
 
@@ -160,6 +162,49 @@ bool FTankCockpitButtonsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("HE button is held in"), HE->IsDown() && Down > 0.9f);
 		TestTrue(TEXT("the gun stays loaded"), Tank->GetBreech()->IsLoaded());
 		HE->SetFingerOverride(nullptr);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankPaintedCockpitTest, "Tank.Cockpit.UmaysPaintedInterior", TankTestFlags)
+bool FTankPaintedCockpitTest::RunTest(const FString& Parameters)
+{
+	FWorld Test;
+	ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(LoadBlueprintClass(UgurkanTank), FTransform(FVector(0, 0, 90)));
+	if (!TestNotNull(TEXT("BP_PlayerTankUgurkan spawns"), Tank))
+	{
+		return false;
+	}
+	int32 Painted = 0;
+	int32 Old = 0;
+	TArray<UStaticMeshComponent*> Meshes;
+	Tank->GetComponents(Meshes);
+	for (UStaticMeshComponent* Mesh : Meshes)
+	{
+		if (!Mesh->GetName().StartsWith(TEXT("Int_")) || !Mesh->IsVisible() || !Mesh->GetStaticMesh())
+		{
+			continue;
+		}
+		const FString Path = Mesh->GetStaticMesh()->GetPathName();
+		Painted += Path.Contains(TEXT("/Umay/CockpitInterior/"));
+		Old += Path.Contains(TEXT("/Ugurkan/Assets/TankAsset/ModularImport/"));
+	}
+	TestTrue(*FString::Printf(TEXT("the interior is Umay's painted model (%d parts)"), Painted), Painted >= 120);
+	TestEqual(TEXT("none of the unpainted parts left showing"), Old, 0);
+
+	// The parts the game moves keep their meshes and get her paint.
+	for (const TCHAR* Name : { TEXT("DriveLever"), TEXT("AimLever"), TEXT("ShellARound"), TEXT("ShellCRound"), TEXT("CigaretteBody") })
+	{
+		UStaticMeshComponent* Part = nullptr;
+		for (UStaticMeshComponent* Mesh : Meshes)
+		{
+			Part = Mesh->GetName() == Name ? Mesh : Part;
+		}
+		if (TestNotNull(*FString::Printf(TEXT("%s is there"), Name), Part))
+		{
+			const UMaterialInterface* First = Part->GetMaterial(0);
+			TestTrue(*FString::Printf(TEXT("%s is painted"), Name), First && First->GetPathName().Contains(TEXT("/Umay/CockpitInterior/")));
+		}
 	}
 	return true;
 }

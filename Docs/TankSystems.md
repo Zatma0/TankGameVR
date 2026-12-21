@@ -378,6 +378,15 @@ puts his loose buttons (`Ugurkan/Assets/TankAsset/butonlar`) on it; run it again
 - `OnPressed` fires after the action, for anything a Blueprint wants to add. New actions go in
   `ATankVehicle::UseCockpitButton`.
 
+### Painted interior
+
+The cockpit is Umay's painted version of Ugurkan's model (`Content/TankGame/Umay/CockpitInterior`, glTF from Substance
+Painter). `Tools/TankSetup/11_cockpit_paint.py` puts it on `BP_PlayerTankUgurkan`: every `Int_<part>` gets her mesh
+(extra material pieces are `Int_<part>_PieceN`), and the parts the game moves (levers, boots, rounds, cigarette)
+keep his meshes with her materials. The two HE rounds keep the olive `MI_Ammo_TipHE` body so they still read as HE.
+Two small parts she removed are hidden. If she sends a new export, reimport the glTF over the same folder and run the
+script again. Single-colour textures are capped at 128 px.
+
 ## Cigarette
 
 Just for feel, usable any time. `UCockpitCigaretteComponent` (`Cigarette`, on the ashtray): bring the filter end
