@@ -4,8 +4,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/TankTestUtils.h"
+#include "Cockpit/CockpitFireComponent.h"
 #include "Cockpit/CockpitJoystickComponent.h"
 #include "Cockpit/CockpitRadioComponent.h"
+#include "Cockpit/CockpitSmokeLauncherComponent.h"
 #include "Cockpit/TankSeatComponent.h"
 #include "Combat/TankDamageTypes.h"
 #include "Combat/TankHealthComponent.h"
@@ -29,6 +31,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -881,6 +884,71 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("restart is announced"), Director->GetMessage().Contains(TEXT("RESTART")));
 	Hold();
 	TestFalse(TEXT("the radio starts nothing after the death"), ReadBool(TEXT("WaveActive")));
+	return true;
+}
+
+// Where his spawner puts an enemy: a ring around the player, inside its marker actors, at its fixed height.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankContentSpawnLocationTest, "Tank.Content.UgurkanSpawnerPicksLocations", TankTestFlags)
+bool FTankContentSpawnLocationTest::RunTest(const FString& Parameters)
+{
+	UClass* SpawnerClass = LoadBlueprintClass(TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner"));
+	if (!TestNotNull(TEXT("Ugurkan's BP_EnemySpawner loads"), SpawnerClass))
+	{
+		return false;
+	}
+	FWorld Test;
+	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(Test.World))
+	{
+		Settings->SetSaveSlotForTesting(ContentTestSlot);
+	}
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(ContentTestSlot, 0); };
+	const ATankVehicle* Player = SpawnPlayerTank(Test);
+	AActor* Spawner = Test.World->SpawnActorDeferred<AActor>(SpawnerClass, FTransform::Identity);
+	const FArrayProperty* Bounds = FindFProperty<FArrayProperty>(SpawnerClass, TEXT("SpawnBoundActors"));
+	UFunction* Find = SpawnerClass->FindFunctionByName(TEXT("FindSpawnLocation"));
+	if (!Bounds || !Find)
+	{
+		AddInfo(TEXT("his spawner no longer picks locations this way, nothing to check"));
+		return true;
+	}
+	auto ReadFloat = [&](const TCHAR* Name)
+	{
+		const FNumericProperty* Property = FindFProperty<FNumericProperty>(SpawnerClass, Name);
+		return Property ? Property->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Spawner)) : -1.0;
+	};
+	const double Min = ReadFloat(TEXT("MinSpawnDistance"));
+	const double Max = ReadFloat(TEXT("MaxSpawnDistance"));
+	const double Height = ReadFloat(TEXT("SpawnHeight"));
+	// The map ends right in front of the player, so only the half behind it is left.
+	const FBox2D Area(FVector2D(-Max, -Max), FVector2D(500.0, Max));
+	FScriptArrayHelper_InContainer Values(Bounds, Spawner);
+	for (const FVector2D& Corner : { Area.Min, Area.Max })
+	{
+		AStaticMeshActor* Marker = Test.World->SpawnActor<AStaticMeshActor>(FVector(Corner, 0.0), FRotator::ZeroRotator);
+		CastFieldChecked<FObjectPropertyBase>(Bounds->Inner)->SetObjectPropertyValue(Values.GetRawPtr(Values.AddValue()), Marker);
+	}
+	Spawner->FinishSpawning(FTransform::Identity);
+	Test.Tick(0.1f);
+
+	const FVector Center = Player->GetActorLocation();
+	int32 Outside = 0;
+	int32 WrongDistance = 0;
+	int32 WrongHeight = 0;
+	TSet<FIntPoint> Different;
+	for (int32 Index = 0; Index < 100; ++Index)
+	{
+		FVector Location = FVector::ZeroVector;
+		Spawner->ProcessEvent(Find, &Location);
+		const double Distance = FVector::Dist2D(Location, Center);
+		Outside += Area.IsInsideOrOn(FVector2D(Location)) ? 0 : 1;
+		WrongDistance += Distance >= Min - 1.0 && Distance <= Max + 1.0 ? 0 : 1;
+		WrongHeight += FMath::IsNearlyEqual(Location.Z, Height, 0.1) ? 0 : 1;
+		Different.Add(FIntPoint(FMath::RoundToInt(Location.X), FMath::RoundToInt(Location.Y)));
+	}
+	TestEqual(TEXT("always inside the map markers"), Outside, 0);
+	TestEqual(FString::Printf(TEXT("always %.0f to %.0f cm from the player"), Min, Max), WrongDistance, 0);
+	TestEqual(TEXT("always at its fixed height"), WrongHeight, 0);
+	TestTrue(TEXT("not the same place every time"), Different.Num() > 90);
 	return true;
 }
 

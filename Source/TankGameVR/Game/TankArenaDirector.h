@@ -136,6 +136,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Arena")
 	void RestartGame();
 
+	/** Where enemies may come in on the map (X and Y). An area without size means anywhere. */
+	UFUNCTION(BlueprintCallable, Category = "Arena")
+	void SetSpawnArea(FBox2D Area) { SpawnArea = Area; }
+
+	UFUNCTION(BlueprintPure, Category = "Arena")
+	bool IsInSpawnArea(FVector Location) const;
+
 	/** Clears the current wave and starts the next (testing). */
 	UFUNCTION(BlueprintCallable, Category = "Arena")
 	void SkipWave();
@@ -260,11 +267,14 @@ private:
 		FVector Anchor = FVector::ZeroVector;
 		float Time = 0.0f;
 		float Hidden = 0.0f;
+		// Closest it has got to the player since the last reset.
+		double Closest = TNumericLimits<double>::Max();
 	};
 	TMap<TWeakObjectPtr<ATankEnemy>, FLostCheck> LostChecks;
 
 	TWeakObjectPtr<ATankVehicle> Player;
 	FTransform PlayerStart;
+	FBox2D SpawnArea = FBox2D(ForceInit);
 	TArray<TWeakObjectPtr<ATankEnemy>> Enemies;
 	TArray<ETankEnemyType> Queue;
 	TMap<TWeakObjectPtr<ATankEnemySpawnPoint>, double> SpawnPointUsed;

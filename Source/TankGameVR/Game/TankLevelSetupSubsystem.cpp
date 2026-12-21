@@ -28,6 +28,7 @@ namespace
 	const TCHAR* const PlaceholderEnemyPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemyBase");
 	const TCHAR* const SpawnerPackage = TEXT("/Game/TankGame/Ugurkan/BPs/Gameplay/BP_EnemySpawner");
 	const FName SpawnerWaveProperty(TEXT("WaveCount"));
+	const FName SpawnerBoundsProperty(TEXT("SpawnBoundActors"));
 	// His spawner names the DT row (Tank_Row, ArmoredCar_Row, AntiTank_Row) on the enemy right after spawning it.
 	const FName PlaceholderRowProperty(TEXT("EnemyBase_RowName"));
 
@@ -143,7 +144,16 @@ void UTankLevelSetupSubsystem::SetUpLevel()
 			Center = It->GetActorLocation();
 			break;
 		}
-		CreateNavigationIfMissing(Center, Director->AutoNavigationSize);
+		FVector Size = Director->AutoNavigationSize;
+		if (FBox2D Area = ReadSpawnerArea(); Area.bIsValid)
+		{
+			// Enemies can come in anywhere in the spawner's area, so they need navigation there too.
+			Area += FVector2D(Center);
+			Area = Area.ExpandBy(1000.0);
+			Center = FVector(Area.GetCenter(), Center.Z);
+			Size = FVector(Area.GetSize(), Size.Z);
+		}
+		CreateNavigationIfMissing(Center, Size);
 	}
 }
 
@@ -365,6 +375,8 @@ void UTankLevelSetupSubsystem::Replace(AActor* Placeholder)
 	{
 		UE_LOG(LogTankGame, Log, TEXT("The level's own spawner has started sending enemies: the director leaves the waves to it"));
 	}
+	// Whenever we have to pick another spot than the spawner's, stay inside its bounds.
+	Director->SetSpawnArea(ReadSpawnerArea());
 	const int32 FromRow = TypeFromRowName(Placeholder);
 	const ETankEnemyType Type = static_cast<ETankEnemyType>(FMath::Clamp(FromRow >= 0 ? FromRow : ReadIndex(Placeholder, PlaceholderTypeProperty), 0, 2));
 	const FTransform Where = Director->FindEnemySpotNear(Placeholder->GetActorLocation(), Type);
@@ -440,6 +452,27 @@ AActor* UTankLevelSetupSubsystem::FindSpawner()
 		}
 	}
 	return Spawner.Get();
+}
+
+FBox2D UTankLevelSetupSubsystem::ReadSpawnerArea()
+{
+	FBox2D Area(ForceInit);
+	const AActor* Source = FindSpawner();
+	const FArrayProperty* Array = Source ? FindFProperty<FArrayProperty>(Source->GetClass(), SpawnerBoundsProperty) : nullptr;
+	const FObjectPropertyBase* Entry = Array ? CastField<FObjectPropertyBase>(Array->Inner) : nullptr;
+	if (Entry)
+	{
+		FScriptArrayHelper_InContainer Values(Array, Source);
+		for (int32 Index = 0; Index < Values.Num(); ++Index)
+		{
+			if (const AActor* Corner = Cast<AActor>(Entry->GetObjectPropertyValue(Values.GetRawPtr(Index))))
+			{
+				Area += FVector2D(Corner->GetActorLocation());
+			}
+		}
+	}
+	// One marker, or all in a line, bounds nothing.
+	return Area.bIsValid && Area.GetArea() > 0.0 ? Area : FBox2D(ForceInit);
 }
 
 void UTankLevelSetupSubsystem::ReadSpawnerWave()

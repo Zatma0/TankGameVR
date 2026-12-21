@@ -17,7 +17,8 @@ class UTankHealthComponent;
  * - A Blueprint spawner with its own placeholder enemies (Ugurkan's BP_EnemySpawner / BP_EnemyBase): every placeholder
  *   is swapped for the real enemy of that type. From its first enemy on that spawner decides when and what, and the
  *   director only tracks them. Until then (or if it never manages to spawn anything) the director runs its own waves.
- *   The spawner's waves, timers, HUD and game over are its own: only its wave number is read, for the cockpit display.
+ *   The spawner's waves, timers, HUD and game over are its own: only its wave number (for the cockpit display) and its
+ *   spawn bounds are read.
  * Whatever the level already has is left alone. Tank.LevelSetup 0 switches all of it off.
  */
 UCLASS()
@@ -85,6 +86,8 @@ private:
 	void WatchForPlaceholders();
 	void Replace(AActor* Placeholder);
 	void ReadSpawnerWave();
+	/** X and Y between the actors in the spawner's SpawnBoundActors; not valid if it has none. */
+	FBox2D ReadSpawnerArea();
 	void TakeOver(AActor* Placeholder);
 	AActor* FindSpawner();
 

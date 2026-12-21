@@ -291,6 +291,11 @@ void ATankArenaDirector::BeginWave(int32 WaveNumber)
 	UE_LOG(LogTankGame, Log, TEXT("Wave %d: %d tanks, %d armored cars, %d AT guns"), Wave, Setup.Tanks, Setup.ArmoredCars, Setup.AntiTankGuns);
 }
 
+bool ATankArenaDirector::IsInSpawnArea(FVector Location) const
+{
+	return !SpawnArea.bIsValid || SpawnArea.GetArea() <= 0.0 || SpawnArea.IsInsideOrOn(FVector2D(Location));
+}
+
 bool ATankArenaDirector::IsSpotFree(const FVector& Location, float Radius) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaSpawnFree), false);
@@ -370,6 +375,10 @@ bool ATankArenaDirector::FindSpawnTransform(ETankEnemyType Type, FTransform& Out
 		if (Nav && Nav->ProjectPointToNavigation(Location, Projected, FVector(500.0, 500.0, 1000.0)))
 		{
 			Location = Projected.Location;
+		}
+		if (!IsInSpawnArea(Location))
+		{
+			continue;
 		}
 		FVector Normal = FVector::UpVector;
 		Location = Ground(Location, &Normal);
@@ -624,6 +633,13 @@ void ATankArenaDirector::BringBackLostEnemies(float DeltaSeconds)
 		}
 		Check.Time += DeltaSeconds;
 		Check.Hidden += DeltaSeconds;
+		// Still getting closer: only a long way round, not lost.
+		const double Distance = Player.IsValid() ? FVector::Dist2D(Location, Player->GetActorLocation()) : 0.0;
+		if (Distance < Check.Closest - 500.0)
+		{
+			Check.Closest = Distance;
+			Check.Hidden = 0.0f;
+		}
 		// Standing still behind something, or driving around without ever finding us.
 		if ((Check.Time > LostEnemyTimeout || Check.Hidden > LostEnemyTimeout * 2.0f) && FindSpawnTransform(Enemy->EnemyType, Transform, true))
 		{
