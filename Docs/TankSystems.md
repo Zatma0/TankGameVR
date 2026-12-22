@@ -401,7 +401,7 @@ script again. Single-colour textures are capped at 128 px.
 - Periscope: the tall screen top left (`ScreenPeriscope`, page `Camera`) shows what the gun looks at, with a ring where
   it points and the gun state under it. The picture comes from `Periscope` (a scene capture on `BarrelPivot`, our own
   tank left out), `PeriscopeResolution` 384x512 at `PeriscopeRate` 30 per second. It renders only if a Camera screen
-  exists. Lower the rate or size if the headset struggles.
+  exists and someone sits in a tank that is still alive. Lower the rate or size if the headset struggles.
 - Shelf: a small shelf right of the seat (`SideShelf`, `SideShelfPost`), within reach. Her MIL radio (`RadioBody`)
   stands on it as the handset; the old set, hook and cord are hidden (the cord still limits how far it can be carried).
   The lighter and the cigarette lie next to it.
@@ -411,9 +411,10 @@ script again. Single-colour textures are capped at 128 px.
   breech at its old place works as before (its cubes are only hidden while the tray is used, `HiddenWithTrayNames`).
 - Lighter (`UCockpitLighterComponent`, on the shelf): pick it up and it opens with a flame; hold the
   flame to the cigarette's tip for `LightTime` and the cigarette is lit. The cigarette does nothing until lit.
-- VR menu: when the template menu (`BP_Menu`) opens, the tank someone sits in lays it on the desk in front of the seat
+- VR menu: when the template menu (`BP_Menu`) opens, the tank someone sits in lays it on the desk right of the sight screen
   (`MenuDeskLocation`, `MenuDeskWidth`, tilted up to the eyes) and keeps it there while the tank drives. The laser
-  from the other hand still works it. Untick `bMenuOnDesk` for the template's hand menu.
+  from the other hand still works it, and it closes if the rider goes. Untick `bMenuOnDesk` for the template's hand menu.
+  Screen lines too long for their screen are shrunk to fit.
 
 ## Cigarette
 

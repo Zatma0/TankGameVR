@@ -286,6 +286,8 @@ bool FTankPeriscopeTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// Someone aboard: the periscope only runs for a crew.
+	Tank->FindComponentByClass<UTankSeatComponent>()->Board(Test.World->SpawnActor<APawn>(APawn::StaticClass(), FTransform(FVector(0, 0, 300))));
 	TArray<UWidgetComponent*> Screens;
 	Tank->GetComponents(Screens);
 	const UCockpitDisplayWidget* Camera = nullptr;
@@ -316,6 +318,13 @@ bool FTankPeriscopeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("rides on the gun"), Barrel && Barrel->GetName() == TEXT("BarrelPivot"));
 	Test.Tick(0.1f);
 	TestTrue(TEXT("looks along the gun"), Barrel && FVector::DotProduct(Periscope->GetForwardVector(), Barrel->GetForwardVector()) > 0.999);
+	if (USceneComponent* Pivot = const_cast<USceneComponent*>(Barrel))
+	{
+		const FVector Before = Periscope->GetForwardVector();
+		Pivot->AddRelativeRotation(FRotator(6.0, 35.0, 0.0));
+		TestTrue(TEXT("turns with the gun"), FVector::DotProduct(Periscope->GetForwardVector(), Pivot->GetForwardVector()) > 0.999
+			&& FVector::DotProduct(Periscope->GetForwardVector(), Before) < 0.95);
+	}
 
 	// A steady picture, but no more often than PeriscopeRate.
 	const int32 Before = Tank->GetPeriscopeFrames();
@@ -325,6 +334,18 @@ bool FTankPeriscopeTest::RunTest(const FString& Parameters)
 	}
 	const int32 Taken = Tank->GetPeriscopeFrames() - Before;
 	TestTrue(FString::Printf(TEXT("about %.0f pictures a second (%d)"), Tank->PeriscopeRate, Taken), FMath::Abs(Taken - FMath::RoundToInt(Tank->PeriscopeRate)) <= 2);
+
+	// An empty tank doesn't pay for it: the frame time goes to the headset.
+	ATankVehicle* Empty = Test.World->SpawnActor<ATankVehicle>(LoadBlueprintClass(UgurkanTank), FTransform(FVector(2000, 0, 90)));
+	if (TestNotNull(TEXT("second tank"), Empty))
+	{
+		const int32 EmptyBefore = Empty->GetPeriscopeFrames();
+		for (int32 Frame = 0; Frame < 30; ++Frame)
+		{
+			Test.Tick(1.0f / 90.0f);
+		}
+		TestEqual(TEXT("no pictures in an empty tank"), Empty->GetPeriscopeFrames(), EmptyBefore);
+	}
 	return true;
 }
 
@@ -365,9 +386,33 @@ bool FTankDeskMenuTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s: faces the seat"), When), FVector::DotProduct(Widget->GetForwardVector(), (Eye - Centre).GetSafeNormal()) > 0.99);
 		const double Width = Widget->GetComponentScale().X * Widget->GetDrawSize().X;
 		TestTrue(*FString::Printf(TEXT("%s: tablet sized (%.0f cm)"), When, Width), FMath::IsNearlyEqual(Width, static_cast<double>(Tank->MenuDeskWidth), 0.5));
-		const double Bottom = (Centre - Widget->GetUpVector() * Width * 0.5 - Tank->GetActorLocation()).Z;
+		const double Height = Widget->GetComponentScale().Z * Widget->GetDrawSize().Y;
+		const double Bottom = (Centre - Widget->GetUpVector() * Height * 0.5 - Tank->GetActorLocation()).Z;
 		TestTrue(*FString::Printf(TEXT("%s: rests on the desk, not in it (bottom edge %.0f)"), When, Bottom), Bottom > 64.0 && Bottom < 75.0);
 		TestTrue(*FString::Printf(TEXT("%s: in easy view and reach"), When), FVector::Dist(Eye, Centre) < 130.0);
+
+		// No cockpit screen hides behind it: the line from the eye to each screen misses the menu.
+		TArray<UWidgetComponent*> Screens;
+		Tank->GetComponents(Screens);
+		for (const UWidgetComponent* Screen : Screens)
+		{
+			const FVector Target = Screen->GetComponentLocation();
+			const FVector Normal = Widget->GetForwardVector();
+			const double Along = FVector::DotProduct(Target - Eye, Normal);
+			if (FMath::IsNearlyZero(Along))
+			{
+				continue;
+			}
+			const double T = FVector::DotProduct(Centre - Eye, Normal) / Along;
+			if (T <= 0.0 || T >= 1.0)
+			{
+				continue;
+			}
+			const FVector Hit = Eye + (Target - Eye) * T - Centre;
+			const bool bCovered = FMath::Abs(FVector::DotProduct(Hit, Widget->GetRightVector())) < Width * 0.5
+				&& FMath::Abs(FVector::DotProduct(Hit, Widget->GetUpVector())) < Height * 0.5;
+			TestFalse(*FString::Printf(TEXT("%s: %s is not hidden behind the menu"), When, *Screen->GetName()), bCovered);
+		}
 	};
 	Check(TEXT("opened"));
 
@@ -379,6 +424,15 @@ bool FTankDeskMenuTest::RunTest(const FString& Parameters)
 	Menu->Destroy();
 	Test.Tick(0.05f);
 	TestNull(TEXT("closed"), Tank->GetDeskMenu());
+
+	// The rider goes away with it open: it closes instead of hanging in the hull.
+	TWeakObjectPtr<AActor> Again = Test.World->SpawnActor<AActor>(MenuClass, FTransform(FVector(800, 600, 400)));
+	Test.Tick(0.05f);
+	TestTrue(TEXT("opened again"), Again.IsValid() && Tank->GetDeskMenu() == Again.Get());
+	Rider->Destroy();
+	Test.Tick(0.05f);
+	TestNull(TEXT("rider gone: let go"), Tank->GetDeskMenu());
+	TestTrue(TEXT("rider gone: menu closed"), !Again.IsValid() || Again->IsActorBeingDestroyed());
 	return true;
 }
 

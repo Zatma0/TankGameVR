@@ -286,9 +286,9 @@ void ATankVehicle::BeginPlay()
 				Feed->InitAutoFormat(FMath::Max(PeriscopeResolution.X, 16), FMath::Max(PeriscopeResolution.Y, 16));
 				Feed->UpdateResourceImmediate(true);
 				Periscope->TextureTarget = Feed;
-				// Our own hull and barrel would only block the view.
-				Periscope->HiddenActors.AddUnique(this);
 			}
+			// Our own hull and barrel would only block the view.
+			Periscope->HiddenActors.AddUnique(this);
 			DisplayWidget->SetCameraFeed(Periscope->TextureTarget);
 			bPeriscopeScreen = true;
 		}
@@ -849,16 +849,27 @@ void ATankVehicle::Tick(float DeltaSeconds)
 	TankMovement->SetDriveInput(Drive);
 	Targeting->SetAimInput(Aim);
 	UpdateRest(DeltaSeconds);
-	if (DeskMenu.IsValid())
+	if (AActor* Menu = DeskMenu.Get())
 	{
-		PlaceDeskMenu();
+		if (Seat->GetRider())
+		{
+			PlaceDeskMenu();
+		}
+		else
+		{
+			// Whoever opened it got out: close it rather than leave it hanging in the hull.
+			PrimaryActorTick.RemovePrerequisite(Menu, Menu->PrimaryActorTick);
+			DeskMenu.Reset();
+			Menu->Destroy();
+		}
 	}
 	UpdatePeriscope(DeltaSeconds);
 }
 
 void ATankVehicle::UpdatePeriscope(float DeltaSeconds)
 {
-	if (!bPeriscopeScreen || !Periscope || !Periscope->TextureTarget)
+	// Nobody looks at it in an empty or burnt-out tank.
+	if (!bPeriscopeScreen || !Periscope || !Periscope->TextureTarget || !Seat->GetRider() || IsDestroyed())
 	{
 		return;
 	}
@@ -867,7 +878,7 @@ void ATankVehicle::UpdatePeriscope(float DeltaSeconds)
 	{
 		return;
 	}
-	PeriscopeWait = FMath::Max(PeriscopeWait + 1.0f / PeriscopeRate, 0.0f);
+	PeriscopeWait = FMath::Max(PeriscopeWait + 1.0f / FMath::Max(PeriscopeRate, 1.0f), 0.0f);
 	++PeriscopeFrames;
 	if (FApp::CanEverRender())
 	{
@@ -881,6 +892,10 @@ void ATankVehicle::HandleActorSpawned(AActor* Actor)
 	if (!bMenuOnDesk || !Actor || !Seat->GetRider() || !Actor->GetClass()->GetName().StartsWith(MenuClassPrefix))
 	{
 		return;
+	}
+	if (AActor* Old = DeskMenu.Get(); Old && Old != Actor)
+	{
+		PrimaryActorTick.RemovePrerequisite(Old, Old->PrimaryActorTick);
 	}
 	DeskMenu = Actor;
 	// The menu positions itself at the hand on its own tick; ours comes after it.

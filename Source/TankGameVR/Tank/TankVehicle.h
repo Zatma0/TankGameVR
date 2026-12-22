@@ -269,9 +269,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu")
 	bool bMenuOnDesk = true;
 
-	/** Centre of the menu on the desk, actor space. It is tilted up to the seat's eyes. */
+	/** Centre of the menu on the desk, actor space, tilted up to the seat's eyes. Right of the sight screen so it hides none of them. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk"))
-	FVector MenuDeskLocation = FVector(258.0, -70.0, 86.0);
+	FVector MenuDeskLocation = FVector(258.0, -36.0, 86.0);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk", ClampMin = "10.0", Units = "Centimeters"))
 	float MenuDeskWidth = 35.0f;

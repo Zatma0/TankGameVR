@@ -22,6 +22,9 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Engine/Texture.h"
 
 namespace
@@ -184,6 +187,35 @@ void UCockpitDisplayWidget::PlaceLine(UTextBlock* Text, const FVector2D& UV, int
 		CanvasSlot->SetAlignment(FVector2D(0.5, 0.5));
 		CanvasSlot->SetPosition(FVector2D::ZeroVector);
 		CanvasSlot->SetAutoSize(true);
+	}
+	FitLine(Text);
+}
+
+void UCockpitDisplayWidget::SetLine(UTextBlock* Text, const FString& Line) const
+{
+	if (Text)
+	{
+		Text->SetText(FText::FromString(Line));
+		FitLine(Text);
+	}
+}
+
+void UCockpitDisplayWidget::FitLine(UTextBlock* Text) const
+{
+	// "ARMORED CAR  25 m  LAYING GUN..." is wider than the small sight screen at its big size.
+	float Scale = 1.0f;
+	if (Text && Page != ECockpitDisplayPage::Full && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
+	{
+		const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text->GetText().ToString(), Text->GetFont()).X;
+		const float Room = static_cast<float>(DisplaySize.X) - 2.0f * 48.0f;
+		if (Width > Room && Room > 0.0f)
+		{
+			Scale = Room / Width;
+		}
+	}
+	if (Text && !FMath::IsNearlyEqual(Text->GetRenderTransform().Scale.X, Scale, 0.01f))
+	{
+		Text->SetRenderScale(FVector2D(Scale));
 	}
 }
 
@@ -360,20 +392,20 @@ void UCockpitDisplayWidget::UpdateTankLines()
 
 	if (HullText)
 	{
-		HullText->SetText(FText::FromString(LastHullLine));
+		SetLine(HullText, LastHullLine);
 		HullText->SetColorAndOpacity(FSlateColor(Hull > 0.6f ? ReadyColor : (Hull > 0.3f ? SelectableColor : LockedColor)));
 	}
 	if (AmmoText)
 	{
-		AmmoText->SetText(FText::FromString(LastAmmoLine));
+		SetLine(AmmoText, LastAmmoLine);
 	}
 	if (ArenaText)
 	{
-		ArenaText->SetText(FText::FromString(LastArenaLine));
+		SetLine(ArenaText, LastArenaLine);
 	}
 	if (WarningText)
 	{
-		WarningText->SetText(FText::FromString(LastWarning));
+		SetLine(WarningText, LastWarning);
 		WarningText->SetColorAndOpacity(FSlateColor(WarningColor));
 	}
 	if (HitFrame)
@@ -414,7 +446,7 @@ void UCockpitDisplayWidget::UpdateGunLine()
 	}
 	if (GunText)
 	{
-		GunText->SetText(FText::FromString(LastGunLine));
+		SetLine(GunText, LastGunLine);
 		GunText->SetColorAndOpacity(FSlateColor(bWeak ? LockedColor : (bReady ? ReadyColor : SelectableColor)));
 	}
 }
@@ -445,7 +477,7 @@ void UCockpitDisplayWidget::UpdateDisplay()
 		LastTargetLine.Reset();
 		if (StatusText)
 		{
-			StatusText->SetText(FText::FromString(LastStatus));
+			SetLine(StatusText, LastStatus);
 		}
 		return;
 	}
@@ -520,12 +552,12 @@ void UCockpitDisplayWidget::UpdateDisplay()
 	}
 	if (StatusText)
 	{
-		StatusText->SetText(FText::FromString(LastStatus));
+		SetLine(StatusText, LastStatus);
 		StatusText->SetColorAndOpacity(FSlateColor(bAssist ? SelectableColor : ManualColor));
 	}
 	if (TargetText)
 	{
-		TargetText->SetText(FText::FromString(LastTargetLine));
+		SetLine(TargetText, LastTargetLine);
 		TargetText->SetColorAndOpacity(FSlateColor(Current ? LockedColor : IdleColor));
 	}
 }

@@ -168,6 +168,9 @@ private:
 	UTextBlock* MakeText(int32 Size);
 	void PlaceCentered(UWidget* Widget, const FVector2D& UV, const FVector2D& Size) const;
 	void PlaceLine(UTextBlock* Text, const FVector2D& UV, int32 FontSize) const;
+	/** Sets a line and shrinks it if it would run off the screen's edges. */
+	void SetLine(UTextBlock* Text, const FString& Line) const;
+	void FitLine(UTextBlock* Text) const;
 	bool ShowsSight() const { return Page == ECockpitDisplayPage::Full || Page == ECockpitDisplayPage::Sight; }
 	void SetRingColor(UBorder* Ring, const FLinearColor& Color) const;
 
