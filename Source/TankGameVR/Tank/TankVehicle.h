@@ -32,6 +32,7 @@ class UTankTargetingComponent;
 class UTankVisionConeComponent;
 class UTankAudioComponent;
 class UWidgetComponent;
+class USceneCaptureComponent2D;
 struct FInputActionValue;
 
 /**
@@ -279,6 +280,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk"))
 	FString MenuClassPrefix = TEXT("BP_Menu");
 
+	/** Periscope picture for a cockpit screen with the Camera page: frames per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Periscope", meta = (ClampMin = "1.0", ClampMax = "90.0"))
+	float PeriscopeRate = 30.0f;
+
+	/** Its picture size in pixels; kept small, it is rendered on top of the VR view. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Periscope")
+	FIntPoint PeriscopeResolution = FIntPoint(384, 512);
+
+	/** Pictures taken so far (for tests and stats). */
+	UFUNCTION(BlueprintPure, Category = "Tank|Cockpit|Periscope")
+	int32 GetPeriscopeFrames() const { return PeriscopeFrames; }
+
+	UFUNCTION(BlueprintPure, Category = "Tank|Cockpit|Periscope")
+	USceneCaptureComponent2D* GetPeriscope() const { return Periscope; }
+
 	/** The open menu lying on the desk, if any. */
 	UFUNCTION(BlueprintPure, Category = "Tank|Cockpit|Menu")
 	AActor* GetDeskMenu() const { return DeskMenu.Get(); }
@@ -321,6 +337,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Tank|Turret")
 	TObjectPtr<USceneComponent> SightFrame;
+
+	/** Looks along the gun for the cockpit's periscope screen; only renders when there is one. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Tank|Cockpit|Periscope")
+	TObjectPtr<USceneCaptureComponent2D> Periscope;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Tank|Cockpit")
 	TObjectPtr<USceneComponent> CockpitRoot;
@@ -453,6 +473,10 @@ private:
 	TWeakObjectPtr<APlayerController> InputController;
 
 	void HandleActorSpawned(AActor* Actor);
+	void UpdatePeriscope(float DeltaSeconds);
+	bool bPeriscopeScreen = false;
+	float PeriscopeWait = 0.0f;
+	int32 PeriscopeFrames = 0;
 	void PlaceDeskMenu();
 	TWeakObjectPtr<AActor> DeskMenu;
 	FDelegateHandle MenuSpawnHandle;

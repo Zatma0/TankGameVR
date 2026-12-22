@@ -398,6 +398,10 @@ script again. Single-colour textures are capped at 128 px.
   `UCockpitDisplayWidget` and a tag naming its page (`ECockpitDisplayPage`): `ScreenSight` (low, ahead: crosshair,
   target, aim assist, warnings), `ScreenStatus` (hull, rack, smoke), `ScreenArena` (wave, enemies, score, warnings) and
   `ScreenGun` (left wall by the rack: gun state and rack). `ATankVehicle::BeginPlay` hooks up every such screen.
+- Periscope: the tall screen top left (`ScreenPeriscope`, page `Camera`) shows what the gun looks at, with a ring where
+  it points and the gun state under it. The picture comes from `Periscope` (a scene capture on `BarrelPivot`, our own
+  tank left out), `PeriscopeResolution` 384x512 at `PeriscopeRate` 30 per second. It renders only if a Camera screen
+  exists. Lower the rate or size if the headset struggles.
 - Shelf: a small shelf right of the seat (`SideShelf`, `SideShelfPost`), within reach. Her MIL radio (`RadioBody`)
   stands on it as the handset; the old set, hook and cord are hidden (the cord still limits how far it can be carried).
   The lighter and the cigarette lie next to it.

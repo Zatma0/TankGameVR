@@ -7,6 +7,8 @@
 class ATankVehicle;
 class UBorder;
 class UCanvasPanel;
+class UImage;
+class UTexture;
 class UTankBreechComponent;
 class UTankTargetingComponent;
 class UTextBlock;
@@ -24,7 +26,9 @@ enum class ECockpitDisplayPage : uint8
 	/** Wave, enemies, score and warnings. */
 	Arena,
 	/** Gun state and rack, big. */
-	Gun
+	Gun,
+	/** The periscope: what the gun looks at, with a ring where it points. */
+	Camera
 };
 
 /**
@@ -111,6 +115,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Display")
 	ECockpitDisplayPage GetPage() const { return Page; }
 
+	/** The picture the Camera page shows (the tank's periscope). */
+	UFUNCTION(BlueprintCallable, Category = "Display")
+	void SetCameraFeed(UTexture* Feed);
+
+	UFUNCTION(BlueprintPure, Category = "Display")
+	UTexture* GetCameraFeed() const;
+
 	virtual bool Initialize() override;
 
 protected:
@@ -121,6 +132,9 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Display", meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> Crosshair;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Display", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CameraImage;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Display", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> StatusText;

@@ -1,6 +1,7 @@
 """Fits the game's cockpit parts to Umay's painted interior on BP_PlayerTankUgurkan. Run after 11_cockpit_paint.py.
 - levers and boots: her models (grip plus dark metal shaft),
-- the old green display is gone: its lines are split over four of her screens (sight, status, wave, gun),
+- the old green display is gone: its lines are split over four of her screens (sight, status, wave, gun), and the tall
+  one top left shows the periscope (what the gun looks at),
 - radio: her MIL radio becomes the handset, standing where the old set was on the right,
 - loader tray: the breech moves to her tray on the right; a loaded tray rides up to the gun (Breech > Use Tray),
 - lighter: her lighter lights the cigarette; both lie on a small shelf right of the seat, under the radio.
@@ -127,6 +128,7 @@ SCREENS = (
     ("ScreenStatus", (289.9, -114.65, 164.45), (0, 180, 0), 31.9, 13.7, "Status"),     # upper left
     ("ScreenArena", (282.26, -50.3, 214.64), (-11.5, 180, 0), 53.6, 21.0, "Arena"),    # top, wide
     ("ScreenGun", (262.5, -140.1, 98.9), (0, 90, 0), 69.4, 21.0, "Gun"),               # left wall, by the rack
+    ("ScreenPeriscope", (282.8, -122.2, 209.1), (-11.2, 180, 0), 28.4, 37.7, "Camera"),  # top left, tall: the gun's view
 )
 for name, world, rot, width, height, page in SCREENS:
     sc = component(bp, name, unreal.WidgetComponent, "CockpitRoot")

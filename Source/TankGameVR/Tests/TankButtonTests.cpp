@@ -8,6 +8,8 @@
 #include "Cockpit/CockpitLighterComponent.h"
 #include "UI/CockpitDisplayWidget.h"
 #include "Components/WidgetComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Cockpit/TankSeatComponent.h"
 #include "Tank/TankVehicle.h"
 #include "Targeting/TankTargetingComponent.h"
@@ -244,7 +246,7 @@ bool FTankPaintedCockpitTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("%s has text"), *Screen->GetName()), !Widget->GetHullString().IsEmpty());
 		}
 	}
-	TestEqual(TEXT("four screens with their own page"), Pages.Num(), 4);
+	TestEqual(TEXT("five screens with their own page"), Pages.Num(), 5);
 	TestFalse(TEXT("old display gone"), Tank->GetDisplay()->IsVisible());
 
 	const UTankBreechComponent* Breech = Tank->GetBreech();
@@ -272,6 +274,57 @@ bool FTankPaintedCockpitTest::RunTest(const FString& Parameters)
 				&& Box.GetCenter().X > ShelfBox.Min.X && Box.GetCenter().X < ShelfBox.Max.X && Box.GetCenter().Y > ShelfBox.Min.Y && Box.GetCenter().Y < ShelfBox.Max.Y);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankPeriscopeTest, "Tank.Cockpit.PeriscopeScreen", TankTestFlags)
+bool FTankPeriscopeTest::RunTest(const FString& Parameters)
+{
+	FWorld Test;
+	ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(LoadBlueprintClass(UgurkanTank), FTransform(FVector(0, 0, 90)));
+	if (!TestNotNull(TEXT("tank"), Tank))
+	{
+		return false;
+	}
+	TArray<UWidgetComponent*> Screens;
+	Tank->GetComponents(Screens);
+	const UCockpitDisplayWidget* Camera = nullptr;
+	const UWidgetComponent* CameraScreen = nullptr;
+	for (const UWidgetComponent* Screen : Screens)
+	{
+		const UCockpitDisplayWidget* Widget = Cast<UCockpitDisplayWidget>(Screen->GetWidget());
+		if (Widget && Widget->GetPage() == ECockpitDisplayPage::Camera)
+		{
+			Camera = Widget;
+			CameraScreen = Screen;
+		}
+	}
+	USceneCaptureComponent2D* Periscope = Tank->GetPeriscope();
+	if (!TestNotNull(TEXT("a screen shows the periscope"), Camera) || !TestNotNull(TEXT("periscope"), Periscope))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the tall screen top left"), CameraScreen->GetDrawSize().Y > CameraScreen->GetDrawSize().X
+		&& Tank->GetActorTransform().InverseTransformPosition(CameraScreen->GetComponentLocation()).Z > 180.0);
+	TestTrue(TEXT("it shows the periscope's picture"), Periscope->TextureTarget && Camera->GetCameraFeed() == Periscope->TextureTarget);
+	TestTrue(TEXT("picture is upright like the screen"), Periscope->TextureTarget && Periscope->TextureTarget->SizeY > Periscope->TextureTarget->SizeX);
+	TestTrue(TEXT("own tank left out of the picture"), Periscope->HiddenActors.Contains(Tank));
+	TestFalse(TEXT("not rendering every frame"), Periscope->bCaptureEveryFrame);
+
+	// It looks where the gun points, also when the turret turns.
+	const USceneComponent* Barrel = Periscope->GetAttachParent();
+	TestTrue(TEXT("rides on the gun"), Barrel && Barrel->GetName() == TEXT("BarrelPivot"));
+	Test.Tick(0.1f);
+	TestTrue(TEXT("looks along the gun"), Barrel && FVector::DotProduct(Periscope->GetForwardVector(), Barrel->GetForwardVector()) > 0.999);
+
+	// A steady picture, but no more often than PeriscopeRate.
+	const int32 Before = Tank->GetPeriscopeFrames();
+	for (int32 Frame = 0; Frame < 90; ++Frame)
+	{
+		Test.Tick(1.0f / 90.0f);
+	}
+	const int32 Taken = Tank->GetPeriscopeFrames() - Before;
+	TestTrue(FString::Printf(TEXT("about %.0f pictures a second (%d)"), Tank->PeriscopeRate, Taken), FMath::Abs(Taken - FMath::RoundToInt(Tank->PeriscopeRate)) <= 2);
 	return true;
 }
 

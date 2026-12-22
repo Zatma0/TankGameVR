@@ -29,6 +29,9 @@
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Misc/App.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -64,6 +67,20 @@ ATankVehicle::ATankVehicle()
 	BarrelPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BarrelPivot"));
 	BarrelPivot->SetupAttachment(TurretPivot);
 	BarrelPivot->SetRelativeLocation(FVector(110.0, 0.0, 25.0));
+
+	// Over the gun, looking where it points. It only renders for a periscope screen, a few times a second.
+	Periscope = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Periscope"));
+	Periscope->SetupAttachment(BarrelPivot);
+	Periscope->SetRelativeLocation(FVector(0.0, 0.0, 45.0));
+	Periscope->FOVAngle = 32.0f;
+	Periscope->bCaptureEveryFrame = false;
+	Periscope->bCaptureOnMovement = false;
+	Periscope->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	Periscope->MaxViewDistanceOverride = 25000.0f;
+	Periscope->LODDistanceFactor = 2.0f;
+	Periscope->ShowFlags.SetMotionBlur(false);
+	Periscope->ShowFlags.SetAmbientOcclusion(false);
+	Periscope->ShowFlags.SetScreenSpaceReflections(false);
 
 	AimOrigin = CreateDefaultSubobject<USceneComponent>(TEXT("AimOrigin"));
 	AimOrigin->SetupAttachment(TurretPivot);
@@ -259,6 +276,22 @@ void ATankVehicle::BeginPlay()
 		DisplayWidget->SetTargeting(Targeting);
 		DisplayWidget->SetBreech(Breech);
 		DisplayWidget->SetTank(this);
+		if (DisplayWidget->GetPage() == ECockpitDisplayPage::Camera && Periscope)
+		{
+			if (!Periscope->TextureTarget)
+			{
+				UTextureRenderTarget2D* Feed = NewObject<UTextureRenderTarget2D>(this, TEXT("PeriscopeFeed"));
+				Feed->RenderTargetFormat = RTF_RGBA8_SRGB;
+				Feed->ClearColor = FLinearColor::Black;
+				Feed->InitAutoFormat(FMath::Max(PeriscopeResolution.X, 16), FMath::Max(PeriscopeResolution.Y, 16));
+				Feed->UpdateResourceImmediate(true);
+				Periscope->TextureTarget = Feed;
+				// Our own hull and barrel would only block the view.
+				Periscope->HiddenActors.AddUnique(this);
+			}
+			DisplayWidget->SetCameraFeed(Periscope->TextureTarget);
+			bPeriscopeScreen = true;
+		}
 	}
 }
 
@@ -819,6 +852,26 @@ void ATankVehicle::Tick(float DeltaSeconds)
 	if (DeskMenu.IsValid())
 	{
 		PlaceDeskMenu();
+	}
+	UpdatePeriscope(DeltaSeconds);
+}
+
+void ATankVehicle::UpdatePeriscope(float DeltaSeconds)
+{
+	if (!bPeriscopeScreen || !Periscope || !Periscope->TextureTarget)
+	{
+		return;
+	}
+	PeriscopeWait -= DeltaSeconds;
+	if (PeriscopeWait > 0.0f)
+	{
+		return;
+	}
+	PeriscopeWait = FMath::Max(PeriscopeWait + 1.0f / PeriscopeRate, 0.0f);
+	++PeriscopeFrames;
+	if (FApp::CanEverRender())
+	{
+		Periscope->CaptureSceneDeferred();
 	}
 }
 

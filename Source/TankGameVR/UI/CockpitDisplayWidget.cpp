@@ -21,6 +21,8 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
+#include "Components/Image.h"
+#include "Engine/Texture.h"
 
 namespace
 {
@@ -83,6 +85,13 @@ void UCockpitDisplayWidget::BuildDefaultLayout()
 	UCanvasPanelSlot* BackgroundSlot = Canvas->AddChildToCanvas(Background);
 	BackgroundSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 	BackgroundSlot->SetOffsets(FMargin(0.0f));
+
+	// The periscope picture, under everything else; only the Camera page shows it.
+	CameraImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CameraImage"));
+	UCanvasPanelSlot* CameraSlot = Canvas->AddChildToCanvas(CameraImage);
+	CameraSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+	CameraSlot->SetOffsets(FMargin(0.0f));
+	CameraImage->SetVisibility(ESlateVisibility::Collapsed);
 
 	// Fixed boresight (hull forward).
 	Boresight = MakeRing(InactiveColor, 2.0f, false);
@@ -186,6 +195,7 @@ void UCockpitDisplayWidget::SetPage(ECockpitDisplayPage InPage)
 		return;
 	}
 	const bool bSight = Page == ECockpitDisplayPage::Sight;
+	const bool bCamera = Page == ECockpitDisplayPage::Camera;
 	auto Show = [](UWidget* Widget, bool bShow)
 	{
 		if (Widget)
@@ -193,7 +203,8 @@ void UCockpitDisplayWidget::SetPage(ECockpitDisplayPage InPage)
 			Widget->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		}
 	};
-	Show(Boresight, bSight);
+	Show(CameraImage, bCamera);
+	Show(Boresight, bSight || bCamera);
 	Show(Crosshair, bSight);
 	for (UBorder* Marker : Markers)
 	{
@@ -201,7 +212,7 @@ void UCockpitDisplayWidget::SetPage(ECockpitDisplayPage InPage)
 	}
 	Show(StatusText, bSight);
 	Show(TargetText, bSight);
-	Show(GunText, Page == ECockpitDisplayPage::Gun);
+	Show(GunText, Page == ECockpitDisplayPage::Gun || bCamera);
 	Show(AmmoText, Page == ECockpitDisplayPage::Status || Page == ECockpitDisplayPage::Gun);
 	Show(HullText, Page == ECockpitDisplayPage::Status);
 	Show(ArenaText, Page == ECockpitDisplayPage::Arena);
@@ -228,9 +239,36 @@ void UCockpitDisplayWidget::SetPage(ECockpitDisplayPage InPage)
 		PlaceLine(GunText, FVector2D(0.5, 0.38), 50);
 		PlaceLine(AmmoText, FVector2D(0.5, 0.76), 44);
 		break;
+	case ECockpitDisplayPage::Camera:
+		// Over a picture the thin hull mark gets lost: a bold ring in the text colour.
+		if (Boresight)
+		{
+			FSlateBrush Bold = Boresight->Background;
+			Bold.OutlineSettings.Width = 7.0f;
+			Bold.OutlineSettings.Color = FSlateColor(IdleColor);
+			Bold.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
+			Boresight->SetBrush(Bold);
+		}
+		PlaceCentered(Boresight, FVector2D(0.5, 0.5), FVector2D(110.0, 110.0));
+		PlaceLine(GunText, FVector2D(0.5, 0.92), 48);
+		break;
 	default:
 		break;
 	}
+}
+
+void UCockpitDisplayWidget::SetCameraFeed(UTexture* Feed)
+{
+	if (CameraImage)
+	{
+		CameraImage->SetBrushResourceObject(Feed);
+		CameraImage->SetDesiredSizeOverride(DisplaySize);
+	}
+}
+
+UTexture* UCockpitDisplayWidget::GetCameraFeed() const
+{
+	return CameraImage ? Cast<UTexture>(CameraImage->GetBrush().GetResourceObject()) : nullptr;
 }
 
 void UCockpitDisplayWidget::SetTank(ATankVehicle* InTank)
