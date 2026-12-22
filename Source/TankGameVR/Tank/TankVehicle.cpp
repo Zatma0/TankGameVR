@@ -208,6 +208,11 @@ void ATankVehicle::BeginPlay()
 	// After every component has started, so nothing re-ties it: the cord ends on the handset.
 	RadioCable->SetAttachEndToComponent(Radio);
 
+	if (UWorld* World = GetWorld(); World && !MenuSpawnHandle.IsValid())
+	{
+		MenuSpawnHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ATankVehicle::HandleActorSpawned));
+	}
+
 	// Tick order: sticks -> tank -> movement -> targeting
 	AddTickPrerequisiteComponent(DriveStick);
 	AddTickPrerequisiteComponent(AimStick);
@@ -577,6 +582,11 @@ void ATankVehicle::OnToggleAimAssist(const FInputActionValue& Value)
 
 void ATankVehicle::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UWorld* World = GetWorld(); World && MenuSpawnHandle.IsValid())
+	{
+		World->RemoveOnActorSpawnedHandler(MenuSpawnHandle);
+		MenuSpawnHandle.Reset();
+	}
 	if (UTankSettingsSubsystem* Settings = UTankSettingsSubsystem::Get(this))
 	{
 		Settings->OnSettingsChanged.RemoveDynamic(this, &ATankVehicle::ApplySettings);
@@ -806,4 +816,47 @@ void ATankVehicle::Tick(float DeltaSeconds)
 	TankMovement->SetDriveInput(Drive);
 	Targeting->SetAimInput(Aim);
 	UpdateRest(DeltaSeconds);
+	if (DeskMenu.IsValid())
+	{
+		PlaceDeskMenu();
+	}
+}
+
+void ATankVehicle::HandleActorSpawned(AActor* Actor)
+{
+	// Only the tank someone sits in takes the menu.
+	if (!bMenuOnDesk || !Actor || !Seat->GetRider() || !Actor->GetClass()->GetName().StartsWith(MenuClassPrefix))
+	{
+		return;
+	}
+	DeskMenu = Actor;
+	// The menu positions itself at the hand on its own tick; ours comes after it.
+	PrimaryActorTick.AddPrerequisite(Actor, Actor->PrimaryActorTick);
+	PlaceDeskMenu();
+}
+
+void ATankVehicle::PlaceDeskMenu()
+{
+	AActor* Menu = DeskMenu.Get();
+	const UWidgetComponent* Widget = Menu ? Menu->FindComponentByClass<UWidgetComponent>() : nullptr;
+	USceneComponent* MenuRoot = Menu ? Menu->GetRootComponent() : nullptr;
+	if (!Widget || !MenuRoot || Menu->IsActorBeingDestroyed())
+	{
+		return;
+	}
+	const FVector Spot = GetActorTransform().TransformPosition(MenuDeskLocation);
+	const FVector Eye = Seat->GetComponentTransform().TransformPosition(FVector(0.0, 0.0, Seat->DesignEyeHeight));
+	const float Scale = MenuDeskWidth / FMath::Max(1.0f, static_cast<float>(Widget->GetDrawSize().X));
+	const FTransform WidgetWorld((Eye - Spot).Rotation(), Spot, FVector(Scale));
+	// The widget sits under the menu's root: put the root where that leaves the widget on the desk.
+	const FTransform RootWorld = Widget->GetRelativeTransform().Inverse() * WidgetWorld;
+	if (MenuRoot->GetAttachParent() != GetRootComponent())
+	{
+		MenuRoot->SetMobility(EComponentMobility::Movable);
+		Menu->AttachToComponent(GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+	}
+	if (!Menu->GetActorTransform().Equals(RootWorld, 0.01))
+	{
+		Menu->SetActorTransform(RootWorld);
+	}
 }

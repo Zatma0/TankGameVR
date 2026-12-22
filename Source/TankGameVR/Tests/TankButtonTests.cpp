@@ -250,6 +250,82 @@ bool FTankPaintedCockpitTest::RunTest(const FString& Parameters)
 	const UTankBreechComponent* Breech = Tank->GetBreech();
 	TestTrue(TEXT("loading through Umay's tray"), Breech->HasTray());
 	TestTrue(TEXT("breech sits on the tray, right of the seat"), Breech->GetRelativeLocation().Y > 100.0);
+
+	// Cigarette, lighter and radio stand on the shelf by the seat, where a seated player's hand gets to.
+	const UTankSeatComponent* Seat = Tank->FindComponentByClass<UTankSeatComponent>();
+	const FVector Eye = Seat->GetComponentTransform().TransformPosition(FVector(0.0, 0.0, Seat->DesignEyeHeight));
+	const UStaticMeshComponent* Shelf = Find(TEXT("SideShelf"));
+	if (TestNotNull(TEXT("shelf by the seat"), Shelf))
+	{
+		const FBox ShelfBox = Shelf->Bounds.GetBox();
+		for (const TCHAR* Name : { TEXT("CigaretteBody"), TEXT("LighterBody"), TEXT("RadioBody") })
+		{
+			const UStaticMeshComponent* Part = Find(Name);
+			if (!TestNotNull(Name, Part))
+			{
+				continue;
+			}
+			const FBox Box = Part->Bounds.GetBox();
+			const double Reach = FVector::Dist(Box.GetCenter(), Eye);
+			TestTrue(*FString::Printf(TEXT("%s within reach (%.0f cm from the eyes)"), Name, Reach), Reach < 80.0);
+			TestTrue(*FString::Printf(TEXT("%s rests on the shelf (%s - %s, shelf %s - %s)"), Name, *Box.Min.ToCompactString(), *Box.Max.ToCompactString(), *ShelfBox.Min.ToCompactString(), *ShelfBox.Max.ToCompactString()), FMath::Abs(Box.Min.Z - ShelfBox.Max.Z) < 2.5
+				&& Box.GetCenter().X > ShelfBox.Min.X && Box.GetCenter().X < ShelfBox.Max.X && Box.GetCenter().Y > ShelfBox.Min.Y && Box.GetCenter().Y < ShelfBox.Max.Y);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankDeskMenuTest, "Tank.Cockpit.MenuOnTheDesk", TankTestFlags)
+bool FTankDeskMenuTest::RunTest(const FString& Parameters)
+{
+	FWorld Test;
+	ATankVehicle* Tank = Test.World->SpawnActor<ATankVehicle>(LoadBlueprintClass(UgurkanTank), FTransform(FVector(0, 0, 90)));
+	UClass* MenuClass = LoadBlueprintClass(TEXT("/Game/XRFramework/Blueprints/BP_Menu"));
+	if (!TestNotNull(TEXT("tank"), Tank) || !TestNotNull(TEXT("the VR menu"), MenuClass))
+	{
+		return false;
+	}
+	UTankSeatComponent* Seat = Tank->FindComponentByClass<UTankSeatComponent>();
+
+	// An empty tank leaves menus alone.
+	AActor* Loose = Test.World->SpawnActor<AActor>(MenuClass, FTransform(FVector(0, 0, 600)));
+	Test.Tick(0.1f);
+	TestNull(TEXT("no one aboard: not taken"), Tank->GetDeskMenu());
+	Loose->Destroy();
+
+	APawn* Rider = Test.World->SpawnActor<APawn>(APawn::StaticClass(), FTransform(FVector(0, 0, 300)));
+	Seat->Board(Rider);
+	AActor* Menu = Test.World->SpawnActor<AActor>(MenuClass, FTransform(FVector(800, 600, 400)));
+	Test.Tick(0.1f);
+	TestTrue(TEXT("the opened menu goes on the desk"), Tank->GetDeskMenu() == Menu);
+	const UWidgetComponent* Widget = Menu->FindComponentByClass<UWidgetComponent>();
+	if (!TestNotNull(TEXT("menu widget"), Widget))
+	{
+		return false;
+	}
+	auto Check = [&](const TCHAR* When)
+	{
+		const FVector Eye = Seat->GetComponentTransform().TransformPosition(FVector(0.0, 0.0, Seat->DesignEyeHeight));
+		const FVector Centre = Widget->GetComponentLocation();
+		const FVector Local = Tank->GetActorTransform().InverseTransformPosition(Centre);
+		TestTrue(*FString::Printf(TEXT("%s: on the desk in front of the seat (%s)"), When, *Local.ToCompactString()), Local.Equals(Tank->MenuDeskLocation, 1.0));
+		TestTrue(*FString::Printf(TEXT("%s: faces the seat"), When), FVector::DotProduct(Widget->GetForwardVector(), (Eye - Centre).GetSafeNormal()) > 0.99);
+		const double Width = Widget->GetComponentScale().X * Widget->GetDrawSize().X;
+		TestTrue(*FString::Printf(TEXT("%s: tablet sized (%.0f cm)"), When, Width), FMath::IsNearlyEqual(Width, static_cast<double>(Tank->MenuDeskWidth), 0.5));
+		const double Bottom = (Centre - Widget->GetUpVector() * Width * 0.5 - Tank->GetActorLocation()).Z;
+		TestTrue(*FString::Printf(TEXT("%s: rests on the desk, not in it (bottom edge %.0f)"), When, Bottom), Bottom > 64.0 && Bottom < 75.0);
+		TestTrue(*FString::Printf(TEXT("%s: in easy view and reach"), When), FVector::Dist(Eye, Centre) < 130.0);
+	};
+	Check(TEXT("opened"));
+
+	// It rides along with the tank.
+	Tank->SetActorLocationAndRotation(FVector(600, 200, 90), FRotator(0, 40, 0));
+	Test.Tick(0.1f);
+	Check(TEXT("tank moved"));
+
+	Menu->Destroy();
+	Test.Tick(0.05f);
+	TestNull(TEXT("closed"), Tank->GetDeskMenu());
 	return true;
 }
 

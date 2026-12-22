@@ -563,8 +563,8 @@ bool FTankPlaceholderEnemyTest::RunTest(const FString& Parameters)
 		return Count;
 	};
 
-	// An "armored car" dropped in mid-air 30 m behind the player, where nobody is looking.
-	const TWeakObjectPtr<ATankPlaceholderEnemyStub> Stub = SpawnStub(1, FVector(-3000, 500, 600));
+	// An "armored car" dropped in mid-air 40 m behind the player, where nobody is looking.
+	const TWeakObjectPtr<ATankPlaceholderEnemyStub> Stub = SpawnStub(1, FVector(-4000, 500, 600));
 	Test.Tick(0.2f);
 	ATankEnemy* Car = Setup->GetReplacement(Stub.Get());
 	if (!TestNotNull(TEXT("the placeholder got a real enemy"), Car))
@@ -573,7 +573,7 @@ bool FTankPlaceholderEnemyTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("of the type the spawner asked for"), Car->EnemyType == ETankEnemyType::ArmoredCar);
 	TestTrue(FString::Printf(TEXT("on the ground where it was dropped (%s)"), *Car->GetActorLocation().ToCompactString()),
-		FVector::Dist2D(Car->GetActorLocation(), FVector(-3000, 500, 0)) < 400.0 && Car->GetActorLocation().Z < 200.0);
+		FVector::Dist2D(Car->GetActorLocation(), FVector(-4000, 500, 0)) < 400.0 && Car->GetActorLocation().Z < 200.0);
 	TestTrue(TEXT("the placeholder is hidden, not gone"), Stub.IsValid() && Stub->IsHidden());
 	ATankArenaDirector* Director = ATankArenaDirector::GetDirector(Test.World);
 	TestTrue(TEXT("a director was added and leaves the waves to that spawner"), Director && Director->HasExternalWaves());

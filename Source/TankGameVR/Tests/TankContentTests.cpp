@@ -737,6 +737,15 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 	const double CarCost = 5.0;
 
 	// His spawner buys enemies from a force budget per wave. The first waves are armored cars only.
+	// Every one of ours appears a good way off, never right next to the player.
+	double Closest = TNumericLimits<double>::Max();
+	const FDelegateHandle Watch = Test.World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([&Closest, Player](AActor* Actor)
+	{
+		if (Actor && Actor->IsA<ATankEnemy>())
+		{
+			Closest = FMath::Min(Closest, FVector::Dist2D(Actor->GetActorLocation(), Player->GetActorLocation()));
+		}
+	}));
 	int32 Enemies = 0;
 	for (int32 Step = 0; Step < 150; ++Step)
 	{
@@ -749,6 +758,9 @@ bool FTankContentSpawnerTest::RunTest(const FString& Parameters)
 		Test.Tick(0.1f);
 	}
 	Test.Tick(0.3f);
+	Test.World->RemoveOnActorSpawnedHandler(Watch);
+	TestTrue(FString::Printf(TEXT("enemies appear at least %.0f m away (closest %.0f m)"), Director->MinDistanceFromPlayer / 100.0, Closest / 100.0),
+		Closest >= Director->MinDistanceFromPlayer - 1.0 && Closest < TNumericLimits<double>::Max());
 	const double Budget = ReadFloat(TEXT("TotalWaveForce"));
 	const double Left = ReadFloat(TEXT("RemainingWaveForce"));
 	int32 Cars = 0;

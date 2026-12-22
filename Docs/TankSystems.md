@@ -204,7 +204,11 @@ in `BP_Enemy_Tank`, `BP_Enemy_ArmoredCar`, `BP_Enemy_AntiTank`.
 - Waves from `Waves` (default: 2 tanks / 1 tank + 2 cars / tank + car + AT gun / 2+2+1 / 2+2+2). A wave arrives in
   ones and twos: `SpawnGroupSize` (1 to 2) enemies come in `SpawnInterval` apart, then nothing for
   `TimeBetweenGroups` (6 s), then the next one or two. They appear at `ATankEnemySpawnPoint` actors at least
-  `MinDistanceFromPlayer` away (each spawn point can be limited to some types).
+  `MinDistanceFromPlayer` (35 m) away (each spawn point can be limited to some types). Enemies from Ugurkan's spawner
+  are kept as far out too: a spot closer than that is swapped for one further away.
+- **Difficulty** (`Arena|Difficulty`): enemies the arena sends do `EnemyDamageScale` (0.35) of their table damage,
+  lay and reload `EnemySlowness` (1.8) times slower, miss more (`EnemySpreadScale`, 2) and hold off
+  `EnemyRangeScale` (1.6) times their table range. The table itself is left as it is.
 - **Out of sight** (`bSpawnOutOfSight`): enemies only come in where the player is not looking, i.e. outside the
   player's vision cone or behind a building, a hill or smoke. Spawn points in view are skipped while there are
   others; only if every possible spot is in view is one of them used anyway. Without spawn points they come from a ring around the player, on level ground
@@ -394,14 +398,18 @@ script again. Single-colour textures are capped at 128 px.
   `UCockpitDisplayWidget` and a tag naming its page (`ECockpitDisplayPage`): `ScreenSight` (low, ahead: crosshair,
   target, aim assist, warnings), `ScreenStatus` (hull, rack, smoke), `ScreenArena` (wave, enemies, score, warnings) and
   `ScreenGun` (left wall by the rack: gun state and rack). `ATankVehicle::BeginPlay` hooks up every such screen.
-- Radio: her MIL radio (`RadioBody`) is the handset, standing where the old set was; the old set, hook and cord are
-  hidden (the cord still limits how far it can be carried).
+- Shelf: a small shelf right of the seat (`SideShelf`, `SideShelfPost`), within reach. Her MIL radio (`RadioBody`)
+  stands on it as the handset; the old set, hook and cord are hidden (the cord still limits how far it can be carried).
+  The lighter and the cigarette lie next to it.
 - Loader tray: `Breech > Use Tray` moves the breech to her tray on the right (`TrayRelativeTransform`). Take a round
   from the rack on the left and lay it in the tray, nose forward: it slides home, the tray rides up `LiftOffset` to
   the gun and pushes the round in ("UP"). After the shot the tray comes back down. Untick `Use Tray` and the plain
   breech at its old place works as before (its cubes are only hidden while the tray is used, `HiddenWithTrayNames`).
-- Lighter (`UCockpitLighterComponent`, on the shelf by the ashtray): pick it up and it opens with a flame; hold the
+- Lighter (`UCockpitLighterComponent`, on the shelf): pick it up and it opens with a flame; hold the
   flame to the cigarette's tip for `LightTime` and the cigarette is lit. The cigarette does nothing until lit.
+- VR menu: when the template menu (`BP_Menu`) opens, the tank someone sits in lays it on the desk in front of the seat
+  (`MenuDeskLocation`, `MenuDeskWidth`, tilted up to the eyes) and keeps it there while the tank drives. The laser
+  from the other hand still works it. Untick `bMenuOnDesk` for the template's hand menu.
 
 ## Cigarette
 

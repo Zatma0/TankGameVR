@@ -184,7 +184,7 @@ FTransform ATankArenaDirector::FindEnemySpotNear(FVector Wanted, ETankEnemyType 
 	const bool bGround = GetWorld()->LineTraceSingleByObjectType(Hit, Wanted + FVector(0, 0, 200), Wanted - FVector(0, 0, 50000), FCollisionObjectQueryParams(ECC_WorldStatic), Params)
 		&& !Hit.bStartPenetrating;
 	const bool bInView = bSpawnOutOfSight && bGround && PlayerCanSee(Hit.ImpactPoint + FVector(0, 0, 150));
-	if (bGround && !bInView && Hit.ImpactNormal.Z >= 0.94 && FVector::Dist2D(Hit.ImpactPoint, PlayerLocation) >= MinDistanceFromPlayer * 0.5f && IsSpotFree(Hit.ImpactPoint, 300.0f))
+	if (bGround && !bInView && Hit.ImpactNormal.Z >= 0.94 && FVector::Dist2D(Hit.ImpactPoint, PlayerLocation) >= MinDistanceFromPlayer && IsSpotFree(Hit.ImpactPoint, 300.0f))
 	{
 		const FRotator Facing(0.0f, (PlayerLocation - Hit.ImpactPoint).GetSafeNormal2D().Rotation().Yaw, 0.0f);
 		return FTransform(Facing, Hit.ImpactPoint + FVector(0, 0, 150));
@@ -428,6 +428,15 @@ ATankEnemy* ATankArenaDirector::SpawnEnemy(ETankEnemyType Type, FTransform Trans
 	{
 		Enemy->GetHealth()->OnDied.AddUniqueDynamic(this, &ATankArenaDirector::HandleEnemyDied);
 		Enemies.Add(Enemy);
+		Enemy->RangeScale *= EnemyRangeScale;
+		if (UEnemyWeaponComponent* Weapon = Enemy->GetWeapon())
+		{
+			Weapon->Damage *= EnemyDamageScale;
+			Weapon->AimTime *= EnemySlowness;
+			Weapon->ReloadTime *= EnemySlowness;
+			Weapon->SpreadStart *= EnemySpreadScale;
+			Weapon->SpreadMin *= EnemySpreadScale;
+		}
 	}
 	return Enemy;
 }

@@ -3,7 +3,7 @@
 - the old green display is gone: its lines are split over four of her screens (sight, status, wave, gun),
 - radio: her MIL radio becomes the handset, standing where the old set was on the right,
 - loader tray: the breech moves to her tray on the right; a loaded tray rides up to the gun (Breech > Use Tray),
-- lighter: her lighter goes on the shelf next to the ashtray and lights the cigarette.
+- lighter: her lighter lights the cigarette; both lie on a small shelf right of the seat, under the radio.
 Safe to run again."""
 import unreal
 
@@ -174,8 +174,20 @@ tray_hidden = ["BreechTop", "BreechBottom", "BreechLeft", "BreechRight", "Breech
 tray_hidden += [n for n in H if n.startswith("Int_mermi_001_Piece")]
 breech.set_editor_property("hidden_with_tray_names", tray_hidden)
 
-# 5. Lighter: upright next to the ashtray, lid up.
-lighter_world = (152.0, -150.0, 110.0)
+# 5. A small shelf right of the seat, within reach: the radio stands on it, the lighter and cigarette lie on it.
+SHELF_TOP = 78.0
+shelf_mat = C("Int_polySurface27").get_material(0)
+for name, lo, hi in (("SideShelf", (156.0, -40.0, SHELF_TOP - 2.0), (190.0, -4.0, SHELF_TOP)),
+                     ("SideShelfPost", (158.0, -9.0, 0.0), (161.0, -6.0, SHELF_TOP - 2.0))):
+    sc = component(bp, name, unreal.StaticMeshComponent, "CockpitRoot")
+    sc.set_editor_property("static_mesh", unreal.load_asset("/Engine/BasicShapes/Cube"))
+    sc.set_editor_property("override_materials", [shelf_mat])
+    centre = tuple((a + b) / 2 for a, b in zip(lo, hi))
+    place(sc, local(centre), (0, 0, 0), tuple((b - a) / 100.0 for a, b in zip(lo, hi)))
+    sc.set_collision_profile_name("NoCollision")
+
+# Lighter: upright on the shelf, lid up.
+lighter_world = (166.0, -32.0, SHELF_TOP + 4.0)
 lighter = component(bp, "Lighter", unreal.CockpitLighterComponent, "CockpitRoot")
 place(lighter, local(lighter_world))
 lw = ML.compose_transforms(rel(lighter), cockpit)
@@ -195,6 +207,17 @@ for name in [n for n in H if n == "Int_Cube_001" or n.startswith("Int_Cube_001_P
     hide(C(name))
 
 unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+
+# Cigarette: off the old ashtray (her ammo rack is there now) onto the shelf next to the lighter.
+cig_target = V(182.0, -30.0, SHELF_TOP + 2.0)
+probe = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(bp.generated_class(), V(0, 0, 0))
+body = [c for c in probe.get_components_by_class(unreal.StaticMeshComponent) if c.get_name() == "CigaretteBody"][0]
+centre, _, _ = unreal.SystemLibrary.get_component_bounds(body)
+probe.destroy_actor()
+cig = handles(bp)["Cigarette"][1]   # fresh: the compile above made new templates
+cig.set_editor_property("relative_location", cig.get_editor_property("relative_location") + (cig_target - centre))
+
+unreal.BlueprintEditorLibrary.compile_blueprint(bp)
 eal.save_loaded_asset(bp, only_if_is_dirty=False)
 
 # Check on a spawned copy.
@@ -202,7 +225,7 @@ world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_wor
 a = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(bp.generated_class(), V(0, 0, 0))
 for c in a.get_components_by_class(unreal.SceneComponent):
     n = c.get_name()
-    if n in ("Display", "ScreenSight", "ScreenArena", "RadioBody", "LighterBody", "DriveLeverShaft", "Breech") or n.startswith("Screen"):
+    if n in ("Display", "RadioBody", "LighterBody", "CigaretteBody", "SideShelf", "DriveLeverShaft", "Breech") or n.startswith("Screen"):
         b = ""
         if isinstance(c, unreal.PrimitiveComponent) and not isinstance(c, unreal.WidgetComponent):
             o, e, _ = unreal.SystemLibrary.get_component_bounds(c)

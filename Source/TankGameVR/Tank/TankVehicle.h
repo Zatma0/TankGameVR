@@ -264,6 +264,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tank|Cockpit")
 	void ToggleCockpitLight();
 
+	/** The VR menu (the template's BP_Menu) lies on the desk in front of the seat instead of floating at the hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu")
+	bool bMenuOnDesk = true;
+
+	/** Centre of the menu on the desk, actor space. It is tilted up to the seat's eyes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk"))
+	FVector MenuDeskLocation = FVector(258.0, -70.0, 86.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk", ClampMin = "10.0", Units = "Centimeters"))
+	float MenuDeskWidth = 35.0f;
+
+	/** Actors whose class name starts with this are taken as the menu. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank|Cockpit|Menu", meta = (EditCondition = "bMenuOnDesk"))
+	FString MenuClassPrefix = TEXT("BP_Menu");
+
+	/** The open menu lying on the desk, if any. */
+	UFUNCTION(BlueprintPure, Category = "Tank|Cockpit|Menu")
+	AActor* GetDeskMenu() const { return DeskMenu.Get(); }
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -432,6 +451,11 @@ private:
 	bool bLeansByDesign = true;
 
 	TWeakObjectPtr<APlayerController> InputController;
+
+	void HandleActorSpawned(AActor* Actor);
+	void PlaceDeskMenu();
+	TWeakObjectPtr<AActor> DeskMenu;
+	FDelegateHandle MenuSpawnHandle;
 	FVector2D FallbackDrive = FVector2D::ZeroVector;
 	FVector2D FallbackAim = FVector2D::ZeroVector;
 };

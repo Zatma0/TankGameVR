@@ -120,7 +120,23 @@ public:
 
 	/** Never spawn closer than this to the player. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Spawning", meta = (Units = "Centimeters"))
-	float MinDistanceFromPlayer = 2500.0f;
+	float MinDistanceFromPlayer = 3500.0f;
+
+	/** Difficulty of the enemies the arena sends (the table stays as it is): their damage is scaled by this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Difficulty", meta = (ClampMin = "0.1"))
+	float EnemyDamageScale = 0.35f;
+
+	/** How long they lay their gun before firing, and reload, times this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Difficulty", meta = (ClampMin = "0.1"))
+	float EnemySlowness = 1.8f;
+
+	/** Their spread times this (bigger misses more). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Difficulty", meta = (ClampMin = "0.1"))
+	float EnemySpreadScale = 2.0f;
+
+	/** They hold off this much further than their table range, instead of crowding the player. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Difficulty", meta = (ClampMin = "0.5"))
+	float EnemyRangeScale = 1.6f;
 
 	/** A tank or car stuck out of sight for this long (or just out of sight three times as long) comes back in somewhere else. 0 = never. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Spawning", meta = (ClampMin = "0.0", Units = "Seconds"))
