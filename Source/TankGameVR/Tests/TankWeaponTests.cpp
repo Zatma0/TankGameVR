@@ -5,6 +5,7 @@
 
 #include "Tests/TankTestUtils.h"
 #include "Cockpit/CockpitCigaretteComponent.h"
+#include "Cockpit/CockpitLighterComponent.h"
 #include "Combat/TankBlast.h"
 #include "Combat/TankHealthComponent.h"
 #include "Tank/TankVehicle.h"
@@ -383,6 +384,20 @@ bool FTankCigaretteTest::RunTest(const FString& Parameters)
 	Gun.Grab(Cigarette);
 	TestTrue(TEXT("cigarette in the hand"), Cigarette->IsHeld());
 	TestFalse(TEXT("not smoking at the dashboard"), Cigarette->IsDragging());
+	TestFalse(TEXT("starts unlit"), Cigarette->IsLit());
+
+	// Unlit it does nothing at the mouth.
+	{
+		const FVector M = Head->GetComponentTransform().TransformPosition(Cigarette->MouthOffset);
+		const FVector F = Cigarette->GetComponentTransform().TransformPosition(FVector(Cigarette->FilterOffset, 0, 0));
+		Gun.Hand->AddWorldOffset(M - F);
+		Gun.Test.Tick(0.5f);
+		TestFalse(TEXT("unlit: no drag"), Cigarette->IsDragging());
+		Gun.Hand->AddWorldOffset(F - M);
+		Gun.Test.Tick(0.1f);
+	}
+	Cigarette->Light();
+	TestTrue(TEXT("lit"), Cigarette->IsLit());
 
 	const FVector Mouth = Head->GetComponentTransform().TransformPosition(Cigarette->MouthOffset);
 	const FVector Filter = Cigarette->GetComponentTransform().TransformPosition(FVector(Cigarette->FilterOffset, 0, 0));
@@ -403,6 +418,97 @@ bool FTankCigaretteTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("back on the ashtray"), Cigarette->IsAtHome());
 	TestTrue(TEXT("ember cools down"), Cigarette->GetHeat() < 0.5f && Cigarette->GetHeat() >= IdleHeat - 0.01f);
 	TestEqual(TEXT("smoke gone"), Cigarette->GetVisiblePuffs(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankLighterTest, "Tank.Cockpit.LighterLightsCigarette", TankTestFlags)
+bool FTankLighterTest::RunTest(const FString& Parameters)
+{
+	FGunTest Gun;
+	UCockpitCigaretteComponent* Cigarette = Gun.Tank->GetCigarette();
+	UCockpitLighterComponent* Lighter = NewObject<UCockpitLighterComponent>(Gun.Tank, TEXT("Lighter"));
+	Lighter->SetupAttachment(Cigarette->GetAttachParent());
+	Lighter->SetRelativeLocation(Cigarette->GetRelativeLocation() + FVector(-20, 0, 0));
+	Lighter->RegisterComponent();
+	Gun.Test.Tick(0.1f);
+	TestFalse(TEXT("shut on the shelf"), Lighter->IsFlameOn());
+
+	Gun.Grab(Lighter);
+	TestTrue(TEXT("flame when picked up"), Lighter->IsFlameOn());
+
+	// Flame near the cigarette but not at the tip: nothing.
+	Gun.Hand->AddWorldOffset(Cigarette->GetEmberLocation() + FVector(0, 0, 15) - Lighter->GetFlameLocation());
+	Gun.Test.Tick(1.0f);
+	TestFalse(TEXT("too far to light"), Cigarette->IsLit());
+
+	Gun.Hand->AddWorldOffset(Cigarette->GetEmberLocation() - Lighter->GetFlameLocation());
+	Gun.Test.Tick(0.15f);
+	TestFalse(TEXT("needs a moment in the flame"), Cigarette->IsLit());
+	Gun.Test.Tick(0.6f);
+	TestTrue(TEXT("tip held in the flame -> lit"), Cigarette->IsLit());
+	TestEqual(TEXT("lit once"), Lighter->GetLitCount(), 1);
+
+	Lighter->ReleaseHand();
+	Gun.Test.Tick(0.1f);
+	TestFalse(TEXT("snaps shut when put down"), Lighter->IsFlameOn());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTankTrayLiftTest, "Tank.Cockpit.ShellTrayLift", TankTestFlags)
+bool FTankTrayLiftTest::RunTest(const FString& Parameters)
+{
+	FWorld Test;
+	const FTransform Spawn(FVector(0, 0, 90));
+	ATankVehicle* Tank = Test.World->SpawnActorDeferred<ATankVehicle>(ATankVehicle::StaticClass(), Spawn);
+	UTankBreechComponent* Breech = Tank->GetBreech();
+	FTransform Tray = Breech->GetRelativeTransform();
+	Tray.AddToTranslation(FVector(-40.0, 120.0, 0.0));
+	Breech->bUseTray = true;
+	Breech->TrayRelativeTransform = Tray;
+	Breech->LiftOffset = FVector(0.0, 0.0, 90.0);
+	Breech->LiftTime = 1.0f;
+	Breech->ChamberTime = 0.3f;
+	Breech->LowerTime = 1.0f;
+	Tank->FinishSpawning(Spawn);
+	Test.Tick(0.2f);
+	TestTrue(TEXT("breech moved to the tray"), Breech->GetRelativeLocation().Equals(Tray.GetLocation(), 1.0));
+	TestTrue(TEXT("tray in use"), Breech->HasTray());
+	const FVector Low = Breech->GetComponentLocation();
+
+	// Lay a round along the tray, nose a bit past the mouth, and let go.
+	UTankShellComponent* Round = Tank->GetShells().Last();
+	AActor* HandActor = Test.World->SpawnActor<AActor>();
+	USceneComponent* Hand = NewObject<USceneComponent>(HandActor, TEXT("HandRight"));
+	HandActor->SetRootComponent(Hand);
+	Hand->RegisterComponent();
+	Hand->SetWorldLocation(Round->GetComponentLocation());
+	HandActor->AttachToActor(Tank, FAttachmentTransformRules::KeepWorldTransform);
+	Round->SetHeldByHand(Hand);
+	Test.Tick(0.05f);
+	Hand->AddWorldOffset(Breech->GetComponentLocation() + Breech->GetForwardVector() * 15.0 - Round->GetNoseLocation());
+	Test.Tick(0.05f);
+	TestEqual(TEXT("caught by the tray"), Breech->GetState(), ETankBreechState::Ramming);
+	Round->ReleaseHand();
+	Test.Tick(0.5f);
+	TestEqual(TEXT("tray going up"), Breech->GetState(), ETankBreechState::Lifting);
+	Test.Tick(1.2f);
+	TestTrue(TEXT("loaded at the top"), Breech->IsLoaded());
+	TestTrue(FString::Printf(TEXT("tray up at the gun (%.0f cm)"), Breech->GetComponentLocation().Z - Low.Z),
+		FMath::IsNearlyEqual(Breech->GetComponentLocation().Z - Low.Z, 90.0, 2.0));
+	TestFalse(TEXT("round inside the gun"), Round->IsVisible());
+
+	TestTrue(TEXT("fires"), Breech->Fire());
+	Test.Tick(0.6f);
+	TestEqual(TEXT("tray coming down"), Breech->GetState(), ETankBreechState::Lowering);
+	Test.Tick(1.1f);
+	TestEqual(TEXT("open again"), Breech->GetState(), ETankBreechState::Open);
+	TestTrue(TEXT("tray back down"), Breech->GetComponentLocation().Equals(Low, 1.0));
+
+	// Keyboard loading goes through the tray too.
+	Test.Tick(5.0f);
+	TestTrue(TEXT("auto load"), Breech->AutoLoad());
+	Test.Tick(3.0f);
+	TestTrue(TEXT("auto loaded at the top"), Breech->IsLoaded());
 	return true;
 }
 

@@ -13,7 +13,8 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 /**
- * Just for fun. Bring the filter end to your mouth: the ember glows. Take it away: you blow out smoke.
+ * Just for fun. Light it with the lighter, then bring the filter end to your mouth: the ember glows. Take it away:
+ * you blow out smoke. An unlit one does nothing.
  * Pivot = middle, +X = ember end. Optional children found by name: CigaretteEmber (mesh), CigaretteGlow (point light).
  */
 UCLASS(ClassGroup = (Cockpit), meta = (BlueprintSpawnableComponent))
@@ -45,6 +46,10 @@ public:
 	/** Ember level when nobody is smoking. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cigarette", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float IdleHeat = 0.15f;
+
+	/** Off = it has to be lit with the lighter first. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cigarette")
+	bool bStartsLit = false;
 
 	/** A drag at least this long ends with smoke. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cigarette", meta = (ClampMin = "0.0", Units = "Seconds"))
@@ -94,6 +99,17 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Cigarette")
 	bool IsDragging() const { return bDragging; }
+
+	UFUNCTION(BlueprintPure, Category = "Cigarette")
+	bool IsLit() const { return bLit; }
+
+	/** Lights it (the lighter calls this). */
+	UFUNCTION(BlueprintCallable, Category = "Cigarette")
+	void Light();
+
+	/** Tip at the ember end, where a flame lights it. */
+	UFUNCTION(BlueprintPure, Category = "Cigarette")
+	FVector GetEmberLocation() const;
 
 	/** 0..1 */
 	UFUNCTION(BlueprintPure, Category = "Cigarette")
@@ -145,4 +161,5 @@ private:
 	float ExhaleIn = -1.0f;
 	int32 DragCount = 0;
 	bool bDragging = false;
+	bool bLit = false;
 };

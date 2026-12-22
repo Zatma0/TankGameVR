@@ -85,7 +85,7 @@ void UCockpitDisplayWidget::BuildDefaultLayout()
 	BackgroundSlot->SetOffsets(FMargin(0.0f));
 
 	// Fixed boresight (hull forward).
-	UBorder* Boresight = MakeRing(InactiveColor, 2.0f, false);
+	Boresight = MakeRing(InactiveColor, 2.0f, false);
 	UCanvasPanelSlot* BoresightSlot = Canvas->AddChildToCanvas(Boresight);
 	BoresightSlot->SetSize(FVector2D(24.0, 24.0));
 	BoresightSlot->SetPosition(DisplaySize * 0.5 - FVector2D(12.0, 12.0));
@@ -157,6 +157,80 @@ void UCockpitDisplayWidget::BuildDefaultLayout()
 	FrameSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 	FrameSlot->SetOffsets(FMargin(4.0f));
 	HitFrame->SetRenderOpacity(0.0f);
+}
+
+void UCockpitDisplayWidget::PlaceLine(UTextBlock* Text, const FVector2D& UV, int32 FontSize) const
+{
+	if (!Text)
+	{
+		return;
+	}
+	FSlateFontInfo Font = Text->GetFont();
+	Font.Size = FontSize;
+	Text->SetFont(Font);
+	Text->SetJustification(ETextJustify::Center);
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Text->Slot))
+	{
+		CanvasSlot->SetAnchors(FAnchors(UV.X, UV.Y));
+		CanvasSlot->SetAlignment(FVector2D(0.5, 0.5));
+		CanvasSlot->SetPosition(FVector2D::ZeroVector);
+		CanvasSlot->SetAutoSize(true);
+	}
+}
+
+void UCockpitDisplayWidget::SetPage(ECockpitDisplayPage InPage)
+{
+	Page = InPage;
+	if (Page == ECockpitDisplayPage::Full)
+	{
+		return;
+	}
+	const bool bSight = Page == ECockpitDisplayPage::Sight;
+	auto Show = [](UWidget* Widget, bool bShow)
+	{
+		if (Widget)
+		{
+			Widget->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	};
+	Show(Boresight, bSight);
+	Show(Crosshair, bSight);
+	for (UBorder* Marker : Markers)
+	{
+		Show(Marker, false);
+	}
+	Show(StatusText, bSight);
+	Show(TargetText, bSight);
+	Show(GunText, Page == ECockpitDisplayPage::Gun);
+	Show(AmmoText, Page == ECockpitDisplayPage::Status || Page == ECockpitDisplayPage::Gun);
+	Show(HullText, Page == ECockpitDisplayPage::Status);
+	Show(ArenaText, Page == ECockpitDisplayPage::Arena);
+	Show(WarningText, bSight || Page == ECockpitDisplayPage::Arena);
+
+	// These screens sit further away than the old one did: bigger type, fewer lines.
+	switch (Page)
+	{
+	case ECockpitDisplayPage::Sight:
+		PlaceCentered(Boresight, FVector2D(0.5, 0.5), FVector2D(24.0, 24.0));
+		PlaceLine(WarningText, FVector2D(0.5, 0.14), 54);
+		PlaceLine(StatusText, FVector2D(0.5, 0.68), 46);
+		PlaceLine(TargetText, FVector2D(0.5, 0.86), 56);
+		break;
+	case ECockpitDisplayPage::Status:
+		PlaceLine(HullText, FVector2D(0.5, 0.33), 84);
+		PlaceLine(AmmoText, FVector2D(0.5, 0.72), 64);
+		break;
+	case ECockpitDisplayPage::Arena:
+		PlaceLine(ArenaText, FVector2D(0.5, 0.34), 50);
+		PlaceLine(WarningText, FVector2D(0.5, 0.74), 46);
+		break;
+	case ECockpitDisplayPage::Gun:
+		PlaceLine(GunText, FVector2D(0.5, 0.38), 50);
+		PlaceLine(AmmoText, FVector2D(0.5, 0.76), 44);
+		break;
+	default:
+		break;
+	}
 }
 
 void UCockpitDisplayWidget::SetTank(ATankVehicle* InTank)
@@ -362,7 +436,7 @@ void UCockpitDisplayWidget::UpdateDisplay()
 	int32 Used = 0;
 	for (UTargetableComponent* Target : Targets)
 	{
-		if (Used >= Markers.Num() || Target->GetOwner() == Targeting_->GetOwner())
+		if (Used >= Markers.Num() || Target->GetOwner() == Targeting_->GetOwner() || !ShowsSight())
 		{
 			continue;
 		}

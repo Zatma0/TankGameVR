@@ -11,6 +11,22 @@ class UTankBreechComponent;
 class UTankTargetingComponent;
 class UTextBlock;
 
+/** What one cockpit screen shows. */
+UENUM(BlueprintType)
+enum class ECockpitDisplayPage : uint8
+{
+	/** Everything on one screen. */
+	Full,
+	/** Crosshair, target markers, target line, gun state and warnings. */
+	Sight,
+	/** Hull, rack and smoke. */
+	Status,
+	/** Wave, enemies, score and warnings. */
+	Arena,
+	/** Gun state and rack, big. */
+	Gun
+};
+
 /**
  * Cockpit sight: crosshair, target markers, Aim Assist state and target info.
  * Builds a default layout; a Blueprint subclass can supply its own Crosshair, StatusText and TargetText.
@@ -88,6 +104,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Display")
 	void UpdateDisplay();
 
+	/** Shows only part of the lines, laid out big for a small or far screen. Call after DisplaySize is set. */
+	UFUNCTION(BlueprintCallable, Category = "Display")
+	void SetPage(ECockpitDisplayPage InPage);
+
+	UFUNCTION(BlueprintPure, Category = "Display")
+	ECockpitDisplayPage GetPage() const { return Page; }
+
 	virtual bool Initialize() override;
 
 protected:
@@ -130,10 +153,17 @@ private:
 	UBorder* MakeRing(const FLinearColor& Color, float Thickness, bool bCircle);
 	UTextBlock* MakeText(int32 Size);
 	void PlaceCentered(UWidget* Widget, const FVector2D& UV, const FVector2D& Size) const;
+	void PlaceLine(UTextBlock* Text, const FVector2D& UV, int32 FontSize) const;
+	bool ShowsSight() const { return Page == ECockpitDisplayPage::Full || Page == ECockpitDisplayPage::Sight; }
 	void SetRingColor(UBorder* Ring, const FLinearColor& Color) const;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBorder>> Markers;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> Boresight;
+
+	ECockpitDisplayPage Page = ECockpitDisplayPage::Full;
 
 	void UpdateGunLine();
 

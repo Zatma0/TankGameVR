@@ -23,7 +23,11 @@ enum class ETankBreechState : uint8
 	Closing,
 	/** "UP" - ready to fire. */
 	Loaded,
-	Recoil
+	Recoil,
+	/** Loader tray carrying the round up to the gun. */
+	Lifting,
+	/** Empty tray going back down after the shot. */
+	Lowering
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBreechStateChanged, ETankBreechState, NewState);
@@ -33,6 +37,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBreechStateChanged, ETankBreechSt
  * Like a real loader: bring a round nose-first to the mouth, push it in, the wedge closes by itself ("UP"),
  * and after the shot it opens again and throws out the case stub.
  * Optional children found by name: BreechBlock (wedge), ReadyLamp, CasingStub.
+ * With a LiftOffset it works as a loader tray instead: lay the round in the tray, it slides home, the tray carries it
+ * up to the gun and pushes it in, and comes back down empty after the shot.
  */
 UCLASS(ClassGroup = (Weapons), meta = (BlueprintSpawnableComponent))
 class TANKGAMEVR_API UTankBreechComponent : public USceneComponent
@@ -68,6 +74,54 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "0.05", Units = "Seconds"))
 	float CloseTime = 0.35f;
+
+	/** Tray: a round lying anywhere along the mouth's axis is taken, not only one brought in nose first from behind. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading")
+	bool bCaptureAlongBore = false;
+
+	/** Load through the loader tray (TrayRelativeTransform) instead of the plain breech where this component sits. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray")
+	bool bUseTray = false;
+
+	/** Mouth of the tray, in parent space, +X towards the gun. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (EditCondition = "bUseTray"))
+	FTransform TrayRelativeTransform;
+
+	/** RamDepth and CaptureRadius while the tray is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (EditCondition = "bUseTray", Units = "Centimeters"))
+	float TrayRamDepth = 40.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (EditCondition = "bUseTray", Units = "Centimeters"))
+	float TrayCaptureRadius = 28.0f;
+
+	/** Owner components (by name) that only belong to the plain breech or only to the empty tray: hidden with the tray. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray")
+	TArray<FName> HiddenWithTrayNames;
+
+	/** Tray travel from the loading spot up to the gun, in parent space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray")
+	FVector LiftOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (ClampMin = "0.05", Units = "Seconds"))
+	float LiftTime = 1.4f;
+
+	/** At the top the round is pushed this far on into the gun, then it is out of sight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (ClampMin = "0.0", Units = "Centimeters"))
+	float ChamberDistance = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (ClampMin = "0.05", Units = "Seconds"))
+	float ChamberTime = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray", meta = (ClampMin = "0.05", Units = "Seconds"))
+	float LowerTime = 1.2f;
+
+	/** Owner components (by name) that ride up and down with the tray, e.g. the tray meshes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray")
+	TArray<FName> CarriedComponentNames;
+
+	/** The tray starting to move. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Tray")
+	TSoftObjectPtr<USoundBase> TraySound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Breech|Loading", meta = (ClampMin = "0.1", Units = "Seconds"))
 	float AutoLoadTime = 1.0f;
@@ -160,6 +214,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Breech")
 	bool IsLoaded() const { return State == ETankBreechState::Loaded; }
 
+	UFUNCTION(BlueprintPure, Category = "Breech")
+	bool HasTray() const { return bUseTray && !LiftOffset.IsNearlyZero(); }
+
+	/** 0 = tray down at the loading spot, 1 = up at the gun. */
+	UFUNCTION(BlueprintPure, Category = "Breech")
+	float GetTrayHeight() const { return TrayAlpha; }
+
 	/** 0..1 while ramming. */
 	UFUNCTION(BlueprintPure, Category = "Breech")
 	float GetRamProgress() const { return RamProgress; }
@@ -204,6 +265,10 @@ private:
 	void UpdateAutoLoading();
 	void StartClosing(USceneComponent* FromHand);
 	void UpdateRecoil();
+	void UpdateLifting();
+	void UpdateLowering();
+	void SetTray(float Alpha);
+	void BecomeLoaded();
 	void UpdateVisuals(float DeltaTime);
 	void EjectCasing();
 	void UpdateCasing(float DeltaTime);
@@ -238,6 +303,8 @@ private:
 	float HeldRailPosition = 0.0f;
 	float BlockAlpha = 0.0f;
 	float CasingRemaining = 0.0f;
+	float TrayAlpha = 0.0f;
+	bool bChambered = false;
 	bool bCasingFlying = false;
 	bool bCasingLanded = false;
 };

@@ -5,6 +5,9 @@
 
 #include "Tests/TankTestUtils.h"
 #include "Cockpit/CockpitButtonComponent.h"
+#include "Cockpit/CockpitLighterComponent.h"
+#include "UI/CockpitDisplayWidget.h"
+#include "Components/WidgetComponent.h"
 #include "Cockpit/TankSeatComponent.h"
 #include "Tank/TankVehicle.h"
 #include "Targeting/TankTargetingComponent.h"
@@ -206,6 +209,47 @@ bool FTankPaintedCockpitTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("%s is painted"), Name), First && First->GetPathName().Contains(TEXT("/Umay/CockpitInterior/")));
 		}
 	}
+
+	// Her levers, her radio, her lighter, her screens and her loader tray are the working ones.
+	auto Find = [&Meshes](const TCHAR* Name) -> UStaticMeshComponent*
+	{
+		for (UStaticMeshComponent* Mesh : Meshes)
+		{
+			if (Mesh->GetName() == Name)
+			{
+				return Mesh;
+			}
+		}
+		return nullptr;
+	};
+	for (const TCHAR* Name : { TEXT("DriveLever"), TEXT("DriveLeverShaft"), TEXT("AimLever"), TEXT("AimLeverShaft"), TEXT("RadioBody"), TEXT("LighterBody") })
+	{
+		const UStaticMeshComponent* Part = Find(Name);
+		TestTrue(*FString::Printf(TEXT("%s is Umay's model"), Name), Part && Part->IsVisible() && Part->GetStaticMesh()
+			&& Part->GetStaticMesh()->GetPathName().Contains(TEXT("/Umay/CockpitInterior/")));
+	}
+	const UStaticMeshComponent* OldHandset = Find(TEXT("RadioHandsetGrip"));
+	TestTrue(TEXT("old handset hidden"), OldHandset && !OldHandset->IsVisible());
+	TestNotNull(TEXT("lighter"), Tank->FindComponentByClass<UCockpitLighterComponent>());
+
+	TArray<UWidgetComponent*> Screens;
+	Tank->GetComponents(Screens);
+	TSet<FString> Pages;
+	for (const UWidgetComponent* Screen : Screens)
+	{
+		const UCockpitDisplayWidget* Widget = Cast<UCockpitDisplayWidget>(Screen->GetWidget());
+		if (Widget && Screen->IsVisible())
+		{
+			Pages.Add(StaticEnum<ECockpitDisplayPage>()->GetNameStringByValue(static_cast<int64>(Widget->GetPage())));
+			TestTrue(*FString::Printf(TEXT("%s has text"), *Screen->GetName()), !Widget->GetHullString().IsEmpty());
+		}
+	}
+	TestEqual(TEXT("four screens with their own page"), Pages.Num(), 4);
+	TestFalse(TEXT("old display gone"), Tank->GetDisplay()->IsVisible());
+
+	const UTankBreechComponent* Breech = Tank->GetBreech();
+	TestTrue(TEXT("loading through Umay's tray"), Breech->HasTray());
+	TestTrue(TEXT("breech sits on the tray, right of the seat"), Breech->GetRelativeLocation().Y > 100.0);
 	return true;
 }
 

@@ -387,6 +387,22 @@ keep his meshes with her materials. The two HE rounds keep the olive `MI_Ammo_Ti
 Two small parts she removed are hidden. If she sends a new export, reimport the glTF over the same folder and run the
 script again. Single-colour textures are capped at 128 px.
 
+`Tools/TankSetup/12_cockpit_fit.py` then fits the working parts to her model:
+
+- Levers and boots are her meshes (grip `DriveLever`/`AimLever`, shaft `...Shaft`); the stick buttons stay on the grips.
+- The old green display is hidden. Its lines are split over four of her screens, each a `UWidgetComponent` with
+  `UCockpitDisplayWidget` and a tag naming its page (`ECockpitDisplayPage`): `ScreenSight` (low, ahead: crosshair,
+  target, aim assist, warnings), `ScreenStatus` (hull, rack, smoke), `ScreenArena` (wave, enemies, score, warnings) and
+  `ScreenGun` (left wall by the rack: gun state and rack). `ATankVehicle::BeginPlay` hooks up every such screen.
+- Radio: her MIL radio (`RadioBody`) is the handset, standing where the old set was; the old set, hook and cord are
+  hidden (the cord still limits how far it can be carried).
+- Loader tray: `Breech > Use Tray` moves the breech to her tray on the right (`TrayRelativeTransform`). Take a round
+  from the rack on the left and lay it in the tray, nose forward: it slides home, the tray rides up `LiftOffset` to
+  the gun and pushes the round in ("UP"). After the shot the tray comes back down. Untick `Use Tray` and the plain
+  breech at its old place works as before (its cubes are only hidden while the tray is used, `HiddenWithTrayNames`).
+- Lighter (`UCockpitLighterComponent`, on the shelf by the ashtray): pick it up and it opens with a flame; hold the
+  flame to the cigarette's tip for `LightTime` and the cigarette is lit. The cigarette does nothing until lit.
+
 ## Cigarette
 
 Just for feel, usable any time. `UCockpitCigaretteComponent` (`Cigarette`, on the ashtray): bring the filter end

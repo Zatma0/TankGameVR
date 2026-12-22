@@ -24,7 +24,8 @@ UCockpitCigaretteComponent::UCockpitCigaretteComponent()
 void UCockpitCigaretteComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	Heat = IdleHeat;
+	bLit = bStartsLit;
+	Heat = bLit ? IdleHeat : 0.0f;
 
 	TArray<USceneComponent*> Children;
 	GetChildrenComponents(true, Children);
@@ -92,6 +93,21 @@ bool UCockpitCigaretteComponent::GetHead(FTransform& OutHead) const
 		return true;
 	}
 	return false;
+}
+
+void UCockpitCigaretteComponent::Light()
+{
+	if (!bLit)
+	{
+		bLit = true;
+		Heat = FMath::Max(Heat, 0.7f);
+		UpdateGlow();
+	}
+}
+
+FVector UCockpitCigaretteComponent::GetEmberLocation() const
+{
+	return GetComponentTransform().TransformPositionNoScale(FVector(-FilterOffset, 0.0, 0.0));
 }
 
 int32 UCockpitCigaretteComponent::GetVisiblePuffs() const
@@ -181,7 +197,7 @@ void UCockpitCigaretteComponent::UpdateGlow()
 {
 	if (EmberMaterial)
 	{
-		EmberMaterial->SetScalarParameterValue(EmberParameter, FMath::Lerp(EmberStrengthRange.X, EmberStrengthRange.Y, Heat));
+		EmberMaterial->SetScalarParameterValue(EmberParameter, bLit ? FMath::Lerp(EmberStrengthRange.X, EmberStrengthRange.Y, Heat) : 0.0f);
 	}
 	if (Glow)
 	{
@@ -212,6 +228,7 @@ void UCockpitCigaretteComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		bAtMouth = FVector::Dist(Mouth, Filter) <= DragDistance;
 	}
 
+	bAtMouth &= bLit;
 	if (bAtMouth && !bDragging)
 	{
 		bDragging = true;
@@ -237,7 +254,7 @@ void UCockpitCigaretteComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	}
 	else
 	{
-		Heat = FMath::FInterpConstantTo(Heat, IdleHeat, DeltaTime, 1.0f / CoolDownTime);
+		Heat = FMath::FInterpConstantTo(Heat, bLit ? IdleHeat : 0.0f, DeltaTime, 1.0f / CoolDownTime);
 	}
 
 	if (ExhaleIn > 0.0f)

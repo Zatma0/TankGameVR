@@ -21,17 +21,49 @@ UTankBreechComponent::UTankBreechComponent()
 	ReadySound = TankAudio::Sound(TEXT("SW_Gun_Ready"));
 	OpenSound = TankAudio::Sound(TEXT("SW_Breech_Open"));
 	CasingSound = TankAudio::Sound(TEXT("SW_Casing_Drop"));
+	TraySound = TankAudio::Sound(TEXT("SW_Breech_Open"));
 	ClickHaptic = TSoftObjectPtr<UHapticFeedbackEffect_Base>(FSoftObjectPath(TEXT("/Game/XRFramework/Haptics/GrabHapticEffect.GrabHapticEffect")));
 }
 
 void UTankBreechComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (bUseTray)
+	{
+		SetRelativeTransform(TrayRelativeTransform);
+		RamDepth = TrayRamDepth;
+		CaptureRadius = TrayCaptureRadius;
+		bCaptureAlongBore = true;
+	}
 	RestRelativeTransform = GetRelativeTransform();
 
 	if (AActor* Owner = GetOwner())
 	{
 		Owner->GetComponents<UTankShellComponent>(Shells);
+
+		TArray<USceneComponent*> Parts;
+		Owner->GetComponents<USceneComponent>(Parts);
+		for (USceneComponent* Part : Parts)
+		{
+			if (!bUseTray || Part == this)
+			{
+				continue;
+			}
+			if (CarriedComponentNames.Contains(Part->GetFName()))
+			{
+				// Tray parts ride along with the loader.
+				Part->SetMobility(EComponentMobility::Movable);
+				Part->AttachToComponent(this, FAttachmentTransformRules::KeepWorldTransform);
+			}
+			else if (HiddenWithTrayNames.Contains(Part->GetFName()))
+			{
+				Part->SetVisibility(false);
+				if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Part))
+				{
+					Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+			}
+		}
 	}
 	// Rounds move first, then the breech looks at them.
 	for (UTankShellComponent* Round : Shells)
@@ -105,7 +137,10 @@ FString UTankBreechComponent::GetStatusText() const
 		return FString::Printf(TEXT("RAMMING %d%%"), FMath::RoundToInt(RamProgress / FMath::Max(RamThreshold, 0.01f) * 100.0f));
 	case ETankBreechState::AutoLoading:
 	case ETankBreechState::Closing:
+	case ETankBreechState::Lifting:
 		return TEXT("LOADING...");
+	case ETankBreechState::Lowering:
+		return TEXT("TRAY COMING DOWN");
 	case ETankBreechState::Loaded:
 		return LoadedType == ETankRoundType::HE ? TEXT("UP - HE READY") : TEXT("UP - AP READY");
 	case ETankBreechState::Recoil:
@@ -205,9 +240,20 @@ void UTankBreechComponent::TryCapture()
 		}
 		// Anywhere on the front half near the mouth will do, the hand doesn't have to hit it with the tip.
 		const FVector Middle = Round->GetComponentLocation();
-		const FVector Near = FMath::ClosestPointOnSegment(Mouth, Middle, Round->GetNoseLocation());
-		const bool bFromBehind = FVector::DotProduct(Middle - Mouth, Bore) < 0.0;
-		if (!bFromBehind || FVector::Dist(Near, Mouth) > CaptureRadius || FVector::DotProduct(Round->GetForwardVector(), Bore) < MinDot)
+		const FVector Nose = Round->GetNoseLocation();
+		bool bInPlace = false;
+		if (bCaptureAlongBore)
+		{
+			// Tray: the round just has to lie along it, nose past the mouth.
+			const FVector Near = FMath::ClosestPointOnSegment(Mouth, Middle * 2.0 - Nose, Nose);
+			bInPlace = FVector::Dist(Near, Mouth) <= CaptureRadius && FVector::DotProduct(Nose - Mouth, Bore) > 0.0;
+		}
+		else
+		{
+			const FVector Near = FMath::ClosestPointOnSegment(Mouth, Middle, Nose);
+			bInPlace = FVector::DotProduct(Middle - Mouth, Bore) < 0.0 && FVector::Dist(Near, Mouth) <= CaptureRadius;
+		}
+		if (!bInPlace || FVector::DotProduct(Round->GetForwardVector(), Bore) < MinDot)
 		{
 			continue;
 		}
@@ -313,14 +359,77 @@ void UTankBreechComponent::UpdateRecoil()
 		const float T = FMath::Clamp((StateTime - RecoilKickTime) / RecoilReturnTime, 0.0f, 1.0f);
 		Offset = RecoilDistance * (1.0f - FMath::SmoothStep(0.0f, 1.0f, T));
 	}
-	SetRelativeLocation(RestRelativeTransform.GetLocation() - RestRelativeTransform.GetRotation().GetForwardVector() * Offset);
-
+	const FVector Base = RestRelativeTransform.GetLocation() + LiftOffset * TrayAlpha;
+	SetRelativeLocation(Base - RestRelativeTransform.GetRotation().GetForwardVector() * Offset);
 	if (StateTime >= RecoilKickTime + RecoilReturnTime)
 	{
-		SetRelativeTransform(RestRelativeTransform);
-		SetState(ETankBreechState::Open);
+		SetRelativeLocation(Base);
 		PlaySound(OpenSound, 0.8f, 1.0f);
 		EjectCasing();
+		if (HasTray() && TrayAlpha > 0.0f)
+		{
+			SetState(ETankBreechState::Lowering);
+		}
+		else
+		{
+			SetRelativeTransform(RestRelativeTransform);
+			SetState(ETankBreechState::Open);
+		}
+	}
+}
+
+void UTankBreechComponent::SetTray(float Alpha)
+{
+	TrayAlpha = Alpha;
+	SetRelativeLocation(RestRelativeTransform.GetLocation() + LiftOffset * Alpha);
+}
+
+void UTankBreechComponent::BecomeLoaded()
+{
+	SetState(ETankBreechState::Loaded);
+	// The wedge is home and the lamp comes on.
+	PlaySound(CloseSound, CloseSoundVolume, CloseSoundPitch);
+	PlaySound(ReadySound, 0.5f, 1.0f);
+}
+
+void UTankBreechComponent::UpdateLifting()
+{
+	UTankShellComponent* Round = Shell.Get();
+	const float Up = FMath::Clamp(StateTime / LiftTime, 0.0f, 1.0f);
+	SetTray(FMath::SmoothStep(0.0f, 1.0f, Up));
+	if (!Round)
+	{
+		SetState(ETankBreechState::Lowering);
+		return;
+	}
+
+	// Up with the tray, then shoved on into the gun.
+	const float Push = StateTime > LiftTime ? FMath::Clamp((StateTime - LiftTime) / ChamberTime, 0.0f, 1.0f) : 0.0f;
+	if (Push > 0.0f && !bChambered)
+	{
+		bChambered = true;
+		PlaySound(CaptureSound, 0.8f, 0.9f);
+	}
+	const FTransform Rail = GetComponentTransform();
+	const float Along = RailMaxFor(Round) + ChamberDistance * FMath::SmoothStep(0.0f, 1.0f, Push);
+	Round->SetWorldLocationAndRotation(Rail.TransformPositionNoScale(FVector(Along, 0.0, 0.0)), Rail.GetRotation());
+	if (Push >= 1.0f)
+	{
+		Round->SetVisibility(false, true);
+		BecomeLoaded();
+	}
+}
+
+void UTankBreechComponent::UpdateLowering()
+{
+	const float Down = FMath::Clamp(StateTime / LowerTime, 0.0f, 1.0f);
+	SetTray(1.0f - FMath::SmoothStep(0.0f, 1.0f, Down));
+	if (Down >= 1.0f)
+	{
+		SetRelativeTransform(RestRelativeTransform);
+		TrayAlpha = 0.0f;
+		SetState(ETankBreechState::Open);
+		PlaySound(CloseSound, 0.4f, 1.3f);
 	}
 }
 
@@ -330,7 +439,7 @@ void UTankBreechComponent::EjectCasing()
 	{
 		return;
 	}
-	CasingLocation = RestRelativeTransform.GetLocation();
+	CasingLocation = GetRelativeLocation();
 	CasingSpeed = RestRelativeTransform.GetRotation().RotateVector(CasingVelocity);
 	CasingRemaining = CasingLifetime;
 	bCasingFlying = true;
@@ -371,7 +480,8 @@ void UTankBreechComponent::UpdateCasing(float DeltaTime)
 
 void UTankBreechComponent::UpdateVisuals(float DeltaTime)
 {
-	const bool bClosed = State == ETankBreechState::Closing || State == ETankBreechState::Loaded || State == ETankBreechState::Recoil;
+	const bool bClosed = State == ETankBreechState::Closing || State == ETankBreechState::Loaded || State == ETankBreechState::Recoil
+		|| State == ETankBreechState::Lifting;
 	const float Target = bClosed ? 1.0f : 0.0f;
 	BlockAlpha = DeltaTime > 0.0f ? FMath::FInterpConstantTo(BlockAlpha, Target, DeltaTime, 1.0f / CloseTime) : Target;
 	if (Block)
@@ -422,11 +532,23 @@ void UTankBreechComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		}
 		if (StateTime >= CloseTime)
 		{
-			SetState(ETankBreechState::Loaded);
-			// The wedge is home and the lamp comes on.
-			PlaySound(CloseSound, CloseSoundVolume, CloseSoundPitch);
-			PlaySound(ReadySound, 0.5f, 1.0f);
+			if (HasTray())
+			{
+				bChambered = false;
+				SetState(ETankBreechState::Lifting);
+				PlaySound(TraySound, 0.7f, 0.8f);
+			}
+			else
+			{
+				BecomeLoaded();
+			}
 		}
+		break;
+	case ETankBreechState::Lifting:
+		UpdateLifting();
+		break;
+	case ETankBreechState::Lowering:
+		UpdateLowering();
 		break;
 	case ETankBreechState::Recoil:
 		UpdateRecoil();

@@ -225,9 +225,32 @@ void ATankVehicle::BeginPlay()
 		ApplySettings();
 	}
 
-	Display->InitWidget();
-	if (UCockpitDisplayWidget* DisplayWidget = Cast<UCockpitDisplayWidget>(Display->GetWidget()))
+	// The main display plus any other cockpit screen; a tag on the component picks its page (Sight, Status, ...).
+	TArray<UWidgetComponent*> Screens;
+	GetComponents<UWidgetComponent>(Screens);
+	const UEnum* Pages = StaticEnum<ECockpitDisplayPage>();
+	for (UWidgetComponent* Screen : Screens)
 	{
+		const UClass* WidgetClass = Screen->GetWidgetClass();
+		if (Screen != Display && !(WidgetClass && WidgetClass->IsChildOf(UCockpitDisplayWidget::StaticClass())))
+		{
+			continue;
+		}
+		Screen->InitWidget();
+		UCockpitDisplayWidget* DisplayWidget = Cast<UCockpitDisplayWidget>(Screen->GetWidget());
+		if (!DisplayWidget)
+		{
+			continue;
+		}
+		DisplayWidget->DisplaySize = Screen->GetDrawSize();
+		for (const FName& Tag : Screen->ComponentTags)
+		{
+			const int64 Value = Pages->GetValueByNameString(Tag.ToString());
+			if (Value != INDEX_NONE)
+			{
+				DisplayWidget->SetPage(static_cast<ECockpitDisplayPage>(Value));
+			}
+		}
 		DisplayWidget->SetTargeting(Targeting);
 		DisplayWidget->SetBreech(Breech);
 		DisplayWidget->SetTank(this);
